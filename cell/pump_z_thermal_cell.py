@@ -14,6 +14,11 @@ Fan (optional)          a second Tapo plug, same driver
 The fan was added on 2026-09-30 (issue #39). It is optional: a config
 with no ``[fan]`` table builds the cell without one.
 
+The hotplate became optional on 2026-12-02 (issue #69): it now sits on
+the bench as a fixed, uncontrolled fixture, so a config with no
+``[hotplate]`` table builds the cell without opening it. The hotplate
+routes then answer 409 and ``stop()`` / ``close()`` skip it.
+
 Differences from the other cells that matter:
 
 - **One Z axis, no X.** The gantry action set is not reused — its
@@ -102,7 +107,11 @@ class PumpZThermalConfig:
     # +mm moves away from the 0x00 home limit, as on the gantry cells.
     z_coord_invert: bool = True
     home_dir_z: int = 0x00
-    # Hotplate: None auto-detects the RCT digital by USB VID:PID.
+    # Hotplate. `hotplate_enabled = False` (an omitted [hotplate] table)
+    # builds the cell without one: the plate stays on the bench as a
+    # fixed fixture and the hotplate endpoints answer 409.
+    hotplate_enabled: bool = True
+    # None auto-detects the RCT digital by USB VID:PID.
     hotplate_port: str | None = None
     max_celsius: float = DEFAULT_MAX_CELSIUS
     # Lamp: device name or IP as written in the plug driver's
@@ -173,6 +182,14 @@ def _no_fan() -> WrongStateError:
     return WrongStateError("Cell 5 has no fan configured", command="fan")
 
 
+def _no_hotplate() -> WrongStateError:
+    # Not "broken" but "not controlled": no [hotplate] table in the
+    # config, so the port was never opened.
+    return WrongStateError(
+        "Cell 5 has no hotplate configured", command="hotplate"
+    )
+
+
 class PumpZThermalCell(Cell):
     """cell5 = pump + single Z + hotplate + IR lamp + fan, behind
     ``Cell``."""
@@ -181,10 +198,10 @@ class PumpZThermalCell(Cell):
         self,
         pump: SyringePumpController | None,
         z: MKSMotor,
-        hotplate: RctDigital,
+        hotplate: RctDigital | None,
         plug: SmartPlugController | None,
         config: PumpZThermalConfig,
-        original_setpoint_c: float,
+        original_setpoint_c: float | None,
     ) -> None:
         self._pump = pump
         self._z = z
@@ -242,15 +259,18 @@ class PumpZThermalCell(Cell):
             raise DeviceFaultError(
                 "Z motor setup failed; check the CAN wiring", command="zstage"
             )
-        port = config.hotplate_port or find_rct_port()
-        if port is None:
-            raise TransportError(
-                "IKA RCT digital not found by USB VID:PID; set "
-                "[hotplate] port explicitly",
-                command="hotplate",
-            )
-        hotplate = RctDigital(port)
-        original = float(hotplate.read_target_temperature())
+        hotplate: RctDigital | None = None
+        original: float | None = None
+        if config.hotplate_enabled:
+            port = config.hotplate_port or find_rct_port()
+            if port is None:
+                raise TransportError(
+                    "IKA RCT digital not found by USB VID:PID; set "
+                    "[hotplate] port explicitly",
+                    command="hotplate",
+                )
+            hotplate = RctDigital(port)
+            original = float(hotplate.read_target_temperature())
         # A missing plug config must not keep the whole cell down: the
         # lamp and fan methods raise 409 and diagnose reports them as
         # absent.
@@ -281,17 +301,22 @@ class PumpZThermalCell(Cell):
             pump = {"present": False, "ok": True}
             ok_to_initialize = True
             versions = {}
-        hotplate = self._hotplate_call(
-            "diagnose",
-            lambda: {
-                "name": self._hotplate.read_name(),
-                "port": self._hotplate.port,
-                "target_c": self._hotplate.read_target_temperature(),
-                "safety_c": self._hotplate.read_safety_temperature(),
-                "max_c": self._cfg.max_celsius,
-                "ok": True,
-            },
-        )
+        if self._hotplate is None:
+            # Absent by configuration, like the fan: ok=True so the cell
+            # is not reported faulted for a plate it does not control.
+            hotplate = {"present": False, "ok": True}
+        else:
+            hotplate = self._hotplate_call(
+                "diagnose",
+                lambda: {
+                    "name": self._hotplate.read_name(),
+                    "port": self._hotplate.port,
+                    "target_c": self._hotplate.read_target_temperature(),
+                    "safety_c": self._hotplate.read_safety_temperature(),
+                    "max_c": self._cfg.max_celsius,
+                    "ok": True,
+                },
+            )
         return {
             "pump": pump,
             # No balance on Cell 5; ok=True so the cell isn't faulted.
@@ -327,6 +352,16 @@ class PumpZThermalCell(Cell):
         return self._plug_diagnosis(self._cfg.fan_target)
 
     def status(self) -> dict:
+        if self._hotplate is None:
+            hotplate_c = hotplate_target_c = None
+        else:
+            hotplate_c = self._hotplate_call(
+                "status", lambda: float(self._hotplate.read_plate_temperature())
+            )
+            hotplate_target_c = self._hotplate_call(
+                "status",
+                lambda: float(self._hotplate.read_target_temperature()),
+            )
         return {
             "weight_g": 0.0,  # no balance on this cell
             "valve": (
@@ -339,13 +374,8 @@ class PumpZThermalCell(Cell):
             "stage_z_mm": self._z_mm,
             "busy": False,
             "error": None,
-            "hotplate_c": self._hotplate_call(
-                "status", lambda: float(self._hotplate.read_plate_temperature())
-            ),
-            "hotplate_target_c": self._hotplate_call(
-                "status",
-                lambda: float(self._hotplate.read_target_temperature()),
-            ),
+            "hotplate_c": hotplate_c,
+            "hotplate_target_c": hotplate_target_c,
             "heating": self._heating,
             "stirring": self._stirring,
             "lamp_on": self._lamp_on,
@@ -514,7 +544,10 @@ class PumpZThermalCell(Cell):
             InvalidArgError: Value outside the device's accepted range.
             TransportError: The serial link failed, also after a reopen.
             DeviceFaultError: Any other hotplate fault.
+            WrongStateError: No hotplate configured on this cell.
         """
+        if self._hotplate is None:
+            raise _no_hotplate()
         try:
             try:
                 return fn()
@@ -551,6 +584,8 @@ class PumpZThermalCell(Cell):
         )
 
     def set_hotplate_temperature(self, celsius: float) -> float:
+        if self._hotplate is None:
+            raise _no_hotplate()
         if celsius > self._cfg.max_celsius:
             raise InvalidArgError(
                 f"{celsius} °C exceeds this cell's ceiling of "
@@ -790,16 +825,17 @@ class PumpZThermalCell(Cell):
                 halt()
             except Exception as exc:  # noqa: BLE001
                 failures.append(f"pump: {exc}")
-        try:
-            self._hotplate.stop_heater()
-            self._heating = False
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"hotplate: {exc}")
-        try:
-            self._hotplate.stop_motor()
-            self._stirring = False
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"stirrer: {exc}")
+        if self._hotplate is not None:
+            try:
+                self._hotplate.stop_heater()
+                self._heating = False
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"hotplate: {exc}")
+            try:
+                self._hotplate.stop_motor()
+                self._stirring = False
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"stirrer: {exc}")
         if self._plug is not None:
             try:
                 self.set_lamp(enabled=False)
@@ -818,12 +854,13 @@ class PumpZThermalCell(Cell):
     def close(self) -> None:
         # Heater off and the operator's setpoint restored before the port
         # is released — the cell must not leave the plate hot or retuned.
-        try:
-            self._hotplate.stop_heater()
-            self._hotplate.stop_motor()
-            self._hotplate.set_target_temperature(self._original_setpoint_c)
-        except Exception:  # noqa: BLE001 — best-effort shutdown
-            print("warning: hotplate shutdown failed", file=sys.stderr)
+        if self._hotplate is not None:
+            try:
+                self._hotplate.stop_heater()
+                self._hotplate.stop_motor()
+                self._hotplate.set_target_temperature(self._original_setpoint_c)
+            except Exception:  # noqa: BLE001 — best-effort shutdown
+                print("warning: hotplate shutdown failed", file=sys.stderr)
         for dev in (self._z, self._pump, self._hotplate):
             fn = getattr(dev, "close", None)
             if callable(fn):

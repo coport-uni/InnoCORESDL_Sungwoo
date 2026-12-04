@@ -55,5 +55,5 @@ program_dir = "/fruser"
 # with no fault carried in. Task1.lua stays listed but is not what the
 # synthesis scenario names.
 allowed_programs = ["Test1.lua", "Task1.lua", "Task1_original.lua"]
-max_program_s = 420.0   # 7 min (2026-11-16): arm actions can exceed 5 min
+max_program_s = 1020.0  # 17 min (2026-11-19): raised from 7 min (420 s) at operator request
 program_poll_s = 0.5

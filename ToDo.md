@@ -2868,6 +2868,118 @@ runlogs (`runs/`) and the cell2 server log on NUC2.
       orchestrator/config.toml after a full read (no credentials; Tapo
       login stays in secure.env). Docs + in-file comments updated.
       NUC2's cell2/3/5.toml still to add from NUC2. Issue #59.
+- [x] 2026-11-17: restarted cell4 (:17060, launcher
+      claude_test/test_cell4_server_shinyeong.py; PID 63887 -> 651419).
+      The old process was stuck on termios.error EIO on the rail port, so
+      run one_cycle_1014 failed with diagnose HTTP 500. No active run at the
+      time. After restart, diagnose shows balance + stage ok and
+      ok_to_initialize true. Issue #60.
+- [ ] cell4: reopen the rail serial port after an I/O error (no manual
+      restart) and surface the link fault in /v1/status. Issue #60.
+- [x] 2026-11-17: restarted cell4 again at the user's request (PID
+      651419 -> 654074). No active run (the last two runs were aborted);
+      the rail was idle at 977.27 mm. After restart, diagnose shows balance
+      + stage ok and ok_to_initialize true. Issue #60.
+- [ ] 2026-11-17: L1Server.sh (repo root): one start line per cell with a
+      comment, `./L1Server.sh <cell>`, logs to logs/ (gitignored),
+      duplicate-config guard. bash -n ok; the guard refused the running
+      cell1/4/6/7. Fresh start and NUC2 lines not yet run. Issue #61.
+- [x] 2026-11-17: cell4 linear rail zero shifted (analysis stage). The
+      rail counts from the amp's power-on origin, and every rail_*_mm
+      assumes 0 = the mechanical stop (taught 2026-09-30). Today's runs
+      land within ±2 mm, so the origin itself has likely moved. Fix A:
+      power the amp on with the carriage at the stop. Fix B: offset the
+      rail_*_mm values. Waiting on operator input + bench verification.
+      Issue #62.
+- [x] 2026-11-17: correction to the entry above. The shifted zero is the
+      cell5 analysis ball-screw Z, not the cell4 rail. The operator wants no
+      code change. Moved cell5 Z to c5_z_dispense_mm 421.0 (HTTP 200,
+      8.7 s) so the operator can line the hardware up to it. Issue #62.
+- [x] 2026-11-17: one test dispense on cell5 at Z 421.0 (50 uL, port
+      1 -> 2, HTTP 200, 3.8 s, cycles_done 1, plunger 0). Issue #62.
+- [x] 2026-11-17: no liquid came out of the single cell5 dispense, so ran
+      5 cycles (50 uL, 1 -> 2, HTTP 200, 23.0 s). Operator to confirm flow.
+      Issue #62.
+- [x] 2026-11-17: the no-flow was likely the missing intake vial. Placed
+      one and reran 5 cycles (HTTP 200, 23.0 s). Operator to confirm flow.
+      Issue #62.
+- [x] 2026-11-17: 4 mL prime on cell5 (32 x 125 uL, port 1 -> 2) to
+      clear air in the dispense line. The operator interrupted the client
+      request partway; the server kept cycling under its lock (/v1/status
+      timed out at 09:09 UTC). /v1/stop was NOT sent: it waits on the same
+      lock and would also switch off the hotplate. Outcome (cycles done,
+      volume) unconfirmed; waiting on the operator. Issue #62.
+- [x] 2026-11-17: follow-up to the 4 mL prime. The server finished on its
+      own; /v1/status answers again (busy false, plunger 0, valve 2,
+      Z 421.0). The client was cut off, so the cycle count is not on
+      record. Hotplate read 122 C against a 100 C target. Issue #62.
+- [x] 2026-11-17: cell5 Z homed (zstage/home, HTTP 200, 16.2 s). Ran the
+      reduced-volume full cycle scenarios/production/1109_2ml_1cycle.yaml
+      (12 uL x 1 per cell1/2/3) through the orchestrator API: validate ok,
+      run 20261117T091103Z-one_cycle_2ml_1109 submitted. Outcome pending.
+      Issue #62.
+- [x] 2026-11-17: the operator confirmed the first-motion gate
+      (init_home_cell1). Resumed run 20261117T091103Z-one_cycle_2ml_1109
+      after 13 pre-flight steps with no errors; motion is now running.
+      Outcome pending. Issue #62.
+- [x] 2026-11-17: run 20261117T091103Z-one_cycle_2ml_1109 completed
+      (118 steps, 09:11-09:22 UTC, no error). cell1/2/3 and cell5 each
+      returned cycles_done 1. cell5 Z went 421.0 -> 0. Rail back at
+      18.487. Heater and fan off. Operator still to judge the cell5 flow
+      by eye. Issue #62.
+- [x] 2026-11-17: the operator confirmed the cell5 dispense at the
+      re-aligned Z 421.0 ("굿"). Issue #62 closed. LearnedPatterns #52.
+
+## 2026-11-19 — cell6 arm completion floors after Task1_original.lua edit
+
+- [x] Diagnosed `verify_arm_done` failure in run
+      20261119T024128Z-one_cycle_2ml_1109 (line 19 / 15.24 s vs floors
+      29 / 20 s). Cause: the operator edited the Lua script on the
+      controller; start pose moved 1-2 deg on J4-J6. Issue #63.
+- [x] Set `arm_last_line: 19`, `arm_min_elapsed_s: 12.0` in
+      scenarios/production/1cycle_1116.yaml, 1cycle_1014.yaml,
+      1109_2ml_1cycle.yaml; all three pass `orchestrator validate`.
+      LearnedPatterns #53. Issue #63.
+- [x] Bench re-run with the operator to confirm the new floors: runs
+      20261119T025033Z, 025832Z, 030833Z all passed verify_arm_done
+      (line 19, 15.24 s each); 030833Z completed end to end. Issue #63.
+- [ ] Decide whether synthesis_1014.yaml (same program, still 29 / 20 s)
+      gets the same change. Issue #63.
+
+## 2026-11-19 — Raise arm program timeout 7 -> 17 min (L2 8 -> 18 min)
+
+- [x] cell6/cell7 `max_program_s` 420 -> 1020 s in the live tomls and
+      the `.toml.example` copies. Issue #57.
+- [x] scenarios/production/*.yaml: all 24 `arm/program` steps
+      `timeout_s` 480 -> 1080 s (kept 60 s above the cell, so the cell
+      times out first and issues ProgramStop). pump/cycle 420 s left
+      unchanged. All six files pass `orchestrator validate`. Issue #57.
+- [x] Restarted cell6 (pid 785102) and cell7 (pid 785108) via
+      L1Server.sh after confirming no active run; health 200, busy false,
+      no error, tomls read 1020.0. Issue #57.
+
+## 2026-11-23 — RTSP stream check, 4x Hikvision DS-2DE2A404IWG1-E
+
+- [x] Ping + TCP 554/80 reachable on 192.168.0.24, .94, .199, .250.
+- [x] RTSP DESCRIBE/SETUP/PLAY with Digest auth (stdlib-only client in
+      the session scratchpad; no ffmpeg/cv2/gst decoders in container).
+      Main 101: H264 ~30 fps, 1.1-2.2 Mbps on all four. Sub 102: H264
+      ~30 fps, 94-227 kbps. Read-only diagnostic, no repo code changed.
+- [x] Decoded-image check: one frame per camera via OpenCV (lerobot
+      env, FFmpeg backend), sub 102 = 704x480, real scenes on all four.
+- [x] tools/camera_viewer.py: 2x2 browser viewer (per-camera OpenCV
+      thread -> MJPEG over stdlib HTTP, auto-reconnect, /status). ruff
+      check + format pass. Server run itself NOT yet verified (launch
+      was denied by the permission check; operator to run).
+- [ ] cam4 (192.168.0.250) OSD clock reads 11-21 Sat — set NTP.
+- [ ] Viewer has no auth: LAN only; do not port-forward 8090.
+- [x] GitHub issue #64 opened for the viewer work.
+- [x] Port forwards on 10.72.12.56 verified from this host: 6806->.24,
+      6808->.94, 6810->.199, 6812->.250 (mapping confirmed by image
+      match vs direct 554). Main 101 + sub 102 H264 ~30 fps on all four.
+      Not tested from outside the 10.72.x network.
+- [x] One-page A4 PDF address sheet (tools/camera_rtsp_addresses.pdf; HTML -> headless Chrome). Password left as a
+      placeholder. Issue #64.
 
 ## 2026-11-25 — Temporary no-hotplate scenarios (hotplate out of service)
 
@@ -2882,4 +2994,360 @@ runlogs (`runs/`) and the cell2 server log on NUC2.
       The earlier run 20261125T012604Z stopped at verify_arm_done (Task1
       exited at line 5 after 1.16 s); the guard worked as intended.
       Renamed _nohotplate -> _nocell5. Issue #65.
+- [x] 2026-11-25: second init run 20261125T014150Z-init_1014_nocell5
+      (orchestrator API, :17100) completed 24/24 after the operator cleared
+      the first-motion gate. Gantries cell1-3 homed to X/Z 0.0, rail 18.413
+      mm. Monitored only; no confirm sent from here. Issue #65.
 - [ ] Delete both files once the hotplate is back. Issue #65.
+
+## 2026-11-27 — Restart all cell servers
+
+- [x] Restarted the NUC1 cell servers (cell1, cell4, cell6, cell7) with
+      `L1Server.sh`. No orchestrator run was active. cell1, cell6 and
+      cell7 are back up (`/health` 200). NUC2 cell2/3/5 answer `/health`
+      but were not restarted (no shell access to NUC2 from here).
+- [x] cell4 fails at startup with `Serial port is not open` on the
+      balance: `lsusb` lacks `24bc:0010` and there is no `/dev/ttyACM*`.
+      This is likely also why 4 runs this morning failed with
+      `cell4 GET diagnose -> HTTP 500`. Reconnect or power the balance,
+      then run `./L1Server.sh cell4`. Operational only; no code change,
+      so no gh issue.
+- [x] Operator reconnected the balance (`24bc:0010` → `/dev/ttyACM0`);
+      cell4 restarted and `/health` on 17060 returns `cell_up: true`.
+- [ ] cell2 (NUC2, :17056): `/health` returns 200 but `/status` and
+      `/diagnose` return 500, so it cannot report X/Z and cannot be
+      moved to the dispense position (c2_x_mm 250.004, c2_z_mm 223.0).
+      Check `logs/cell2.log` on NUC2 and restart cell2 there. No motion
+      sent from here.
+
+## 2026-11-30 — Restart all cell servers
+
+- [x] Restarted the NUC1 cell servers (cell1, cell4, cell6, cell7) with
+      `L1Server.sh`. No orchestrator run was active and every cell
+      reported `busy: false` beforehand. All four answer `/v1/status`
+      afterwards (new PIDs 286002, 286237, 286007, 286012). No motion
+      sent. Operational only; no code change. Issue #67.
+- [ ] cell2 (NUC2): the last run `20261129T234826Z-init_1014_nocell5`
+      failed with `cell2 GET diagnose -> HTTP 500`. Restart cell2 on
+      NUC2 with `./L1Server.sh cell2`; not reachable from here. Issue #67.
+- [x] Root cause of cell2/cell3 500: on NUC2 the FTDI USB2CAN adapters
+      re-enumerated 2026-11-27 23:18-23:24 (kernel log), so both
+      servers held stale handles (`FtdiError: [Errno 19] No such
+      device`). Restarted both launchers (`InnoCORESDL_shinyeong`,
+      `test_gantry_server_shinyeong.py --cell cellN`). Both REFUSED at
+      startup and are now down. Issue #67.
+- [x] cell2: adapter `NTA0X8KN` (Z) does not enumerate; only 6 of 7
+      FTDI adapters are on the bus. Check its power and USB cable.
+      Fixed 2026-11-30 08:55 (adapters reseated). cell2 relaunched and
+      serving on :17056: all 3 axes and the pump answer. Encoders read
+      0.000 mm (power-cycled), so home before the next run.
+- [x] cell3: X motor (`NTB3FXCE`) fails `setup()` and the encoder
+      read. Z reads -0.000 mm, so the motors were likely power-cycled.
+      Check X motor power and CAN wiring, then relaunch. Fixed
+      2026-11-30 08:58: relaunched and serving on :17058, all 3 axes
+      and the pump answer. Encoders 0.000 mm, so home before a run.
+- [ ] cell2/cell3: home both gantries (operator present) before the
+      next scenario run; positions were lost in the power cycle.
+
+## 2026-11-30 — Move cell2 + rail to cell2's synthesis dispense position
+
+- [x] Aborted run `20261130T005328Z-init_1014_nocell5` (paused at the
+      first-motion gate since 09:53, no motion). Stop broadcast reached
+      all 7 cells. Issue #67.
+- [x] Operator present (confirmed 22:4x KST). Rail (cell4) moved
+      977.564 -> 729.846 mm (target 729.246, +0.6, tol 2.0). cell2 then
+      lowered to X 250.004 / Z_A 222.996 / Z_B 223.008 (target 250.004 /
+      223.0, tol 0.5) at speed 10 %. Direct /v1 calls, no scenario.
+      cell2 is left DOWN at Z 223 — raise to Z 3.0 before the rail moves.
+
+## 2026-11-30 — Move cell3 + rail to cell3's synthesis dispense position
+
+- [x] Operator watching (confirmed). Direct /v1 calls at speed 10 %:
+      cell2 raised to Z 3.003/3.010; rail 729.846 -> 946.761 mm (target
+      947.5, -0.74, tol 2.0) with cell1/cell3 Z confirmed up first;
+      cell3 X 0 -> 242.999 at Z up, then lowered to X 243.003 /
+      Z_A 222.980 / Z_B 222.997 (target 243.0 / 223.0, tol 0.5).
+      cell3 is left DOWN at Z 223 — raise to Z 3.0 before the rail
+      moves. Issue #67.
+
+## 2026-11-30 — Test dispense 75 uL on cell3
+
+- [x] Operator present. cell3 at X 243.002 / Z 222.98-223.00, rail at
+      946.83 mm. `pump/initialize` (force 2) -> plunger 0, then
+      `pump/cycle` 1 x 75 uL, source port 1 -> dispense port 2:
+      cycles_done 1, final valve 2, plunger 0.0, no error.
+- [x] Balance read 8.4191 / 8.4202 g after the dispense, vs 8.4011 g
+      read hours earlier at the rail end (stale baseline, vial possibly
+      repositioned): only +0.019 g against ~0.075 g expected. Check by
+      eye whether liquid reached the vial (line priming / air in tip?).
+      Tare before the next test dispense. Issue #67.
+
+## 2026-11-30 — Initialize after the cell3 test dispense
+
+- [x] Operator confirmed the 75 uL landed in the vial (closes the
+      balance-check item above).
+- [x] Raised cell3 to Z 2.981/2.999 first, so homing never started
+      with the tip in the vial. Then ran `init_1014_nocell5` via the
+      orchestrator (`20261130T134945Z-init_1014_nocell5`), resumed the
+      first-motion gate on operator approval: completed 24/24. cell1-3
+      homed to X/Z 0.0, rail 946.8 -> 18.35 mm (home 17.98). Issue #67.
+
+## 2026-12-02 — Restart all cell servers (cell4 diagnose 500)
+
+- [x] Run `20261202T053522Z-init_1014_nocell5` failed on
+      `cell4 GET diagnose -> HTTP 500`: the balance re-enumerated
+      (`/dev/ttyACM0` -> `/dev/ttyACM1`), so cell4 held a stale handle
+      (`termios.error: (5, 'Input/output error')`).
+- [x] No active run, every cell `busy: false`. Restarted all 7 cell
+      servers: NUC1 cell1/4/6/7 via `L1Server.sh`, NUC2 cell2/3/5 via
+      their `InnoCORESDL_shinyeong` launchers. All 7 answer `/v1/status`
+      (error null) and `/v1/diagnose` 200. Encoders kept their positions
+      (no motor power cycle). No motion sent. Issue #67.
+
+## 2026-12-02 — Restart all cell servers (cell3 USB drop mid-home)
+
+- [x] Run `20261202T061115Z-init_1014_nocell5` failed on
+      `cell3 POST gantry/home -> HTTP 500`: a cell3 USB2CAN adapter
+      dropped off USB during homing (`FtdiError: [Errno 19] No such
+      device`). The driver logged `[SAFETY] home fault ... emergency-
+      stopping the group`. Kernel log also shows a re-enumeration of
+      3-7.2.1 at 15:20:41. The 06:43 retry then failed on diagnose 500.
+- [x] No active run, every cell `busy: false`. Restarted all 7 cell
+      servers (NUC1 via `L1Server.sh`, NUC2 via the shinyeong
+      launchers). All 7 answer and `/v1/diagnose` is 200. No motion.
+- [ ] **cell3 paired Z out of sync: Z_A 2.980 mm, Z_B 0.000 mm (spread
+      2.98, limit 0.5).** The cell reports "the gantry may be racking;
+      do not command further motion". Likely Z_B finished homing while
+      Z_A's link was down. Needs operator inspection and a recovery
+      decision before any cell3 motion. Issue #67.
+- [x] Operator power-cycled the motors (~15:48; NUC2 FTDI adapters
+      re-enumerated). cell3 restart then failed twice with `The device
+      has no langid`: adapter `NTA4FH8Q` (cell3 Z_A, USB 3-7.2.1, the
+      same one that dropped mid-home) stopped answering libusb string
+      requests. A software USB reset (pyusb `dev.reset()`) recovered
+      it; cell3 then served with all 3 axes + pump OK, encoders
+      X/Z_A/Z_B = 0.000/-0.001/0.000 (desync error cleared).
+- [ ] cell2 also reads X/Z 0.000 now (was X 250 / Z 3 before the power
+      cycle), so its positions were lost too. Home cell2 AND cell3
+      (operator present) before any run; homing also takes out any
+      physical racking left on cell3, since each Z homes to its own
+      switch.
+- [ ] `NTA4FH8Q` (USB 3-7.2.1) dropped twice today: check or replace its
+      cable / hub port.
+
+## 2026-12-02 — synthesis-stage arm-only scenario
+
+- [x] `scenarios/production/synthesis_arm_only_1109.yaml`: cell6 runs
+      Task1_original.lua alone (diagnose, enable, program, asserts copied
+      from 1cycle_1109_2ml.yaml). Does not move the rail; reads cell4
+      status and aborts unless the rail is within 2 mm of home (17.98).
+      `orchestrator validate` OK (8 steps).
+- [ ] Bench run with the operator present (`--step-mode` first). NOT
+      VERIFIED on the bench; not committed. Issue #68.
+- [x] `scenarios/production/analysis_arm_only_1109.yaml`: cell7 alone runs
+      vial -> head -> zensor -> ZensorWash -> init_head (asserts copied from
+      1cycle_1109_2ml.yaml). All cell5 steps were dropped. At the operator's
+      request it does not check the rail position (cell4 not used).
+      Run 20261202T072424Z: pick_and_place_vial.lua stopped at line 11
+      after 6.7 s, so verify_arm7_vial failed. For the demo, every
+      last_line / elapsed floor was removed; only `completed` is checked.
+      `orchestrator validate` OK. Issue #68.
+- [ ] Bench run for the analysis arm-only file (`--step-mode`; check by
+      eye that cell5 Z and the cell3 head are up). NOT VERIFIED.
+
+## 2026-12-02 — cell5 without hotplate; 1cycle_1202_2ml_no_hotplate
+
+- [x] `PumpZThermalCell`: hotplate optional (`hotplate_enabled`; no
+      `[hotplate]` table → hotplate routes 409, diagnose
+      `{present: False, ok: True}`, status `hotplate_c` null, stop/close
+      skip it). `server/__main__.py` sets it from the table's presence.
+- [x] `server/nuc2/cell5_nohotplate.toml.example` (loader: shape
+      `pump_z_thermal`, `hotplate_enabled=False`).
+- [x] `scenarios/production/1cycle_1202_2ml_no_hotplate.yaml` (copy of
+      `1cycle_1109_2ml.yaml`, which is unchanged): every `hotplate/*` step
+      and `hotplate_target_c` removed, shutdown parallel block → serial
+      (cell1/2/3 home, then rail home), lamp hold 5 s, fan dry 5 s.
+      `orchestrator validate` OK (113 steps).
+- [x] 3 new tests in `claude_test/test_pump_z_thermal_cell.py`; that file
+      + `test_cell5_server_shinyeong.py` 22 passed. ruff check/format OK.
+      Pre-existing, unrelated: `test_gantry_server_shinyeong.py` has a
+      SyntaxError (committed in 57de7af); 23 orchestrator tests fail on
+      `scenarios/demo_*.yaml` paths that no longer exist.
+- [ ] Bench run with the operator present (`--step-mode` first), cell5
+      started from the no-hotplate config. NOT VERIFIED; not committed.
+      Issue #69.
+
+## 2026-12-03 — 1203 scenario versions with new zensor / wash programs
+
+- [x] `scenarios/production/1203_analysis_arm_only_1202.yaml` and
+      `1203_1cycle_1202_2ml_no_hotplate.yaml`: copies that run
+      `1203zensor.lua` / `1203ZensorWash.lua` on cell7. Originals
+      unchanged. `orchestrator validate` OK (14 and 113 steps).
+- [x] Before running: confirm both programs exist on the cell7
+      controller, add them to `allowed_programs` in
+      `server/nuc1/cell7.toml`, restart cell7. Issue #70.
+      Done 2026-12-03 14:08 KST (probe_arm_lua_fr5_b_20261203T050820Z.md).
+- [x] Analysis run held before any motion: the balance reads -0.085 g
+      (empty; a vial reads ~8.4 g) although the vial was reported placed.
+      Rail still at 18.4 mm, must go to 978.0 first. Issue #70.
+- [x] Bench run of the 1203 analysis file (result below). Issue #70.
+- [x] 2026-12-03 14:10 KST: operator said go. Rail moved 18.4 -> 977.832
+      mm (target 978.0, tol 2.0). Balance still read -0.085 g, so the
+      vial was not confirmed by weight. Issue #70.
+- [x] Run `20261203T051100Z-analysis_arm_only_1203`: completed 14/14
+      (14:11-14:16 KST). Lines / seconds: vial 25 / 29.8, head 32 / 36.4,
+      1203zensor 15 / 30.8, 1203ZensorWash 62 / 177.1, init_head 29 / 22.3.
+      Issue #70.
+- [x] Vial pick NOT confirmed in this first run (probably no vial on
+      the balance); confirmed by weight in the two later runs. Balance read -0.085 g before and
+      -0.0017 g after; a tared vial being removed would leave about
+      -8.4 g unless the balance re-zeroed. Operator to check by eye.
+- [x] 1203 1cycle file: `analysis_zensor_last_line` 16 -> 14 (new program
+      ends at line 15, so the old floor would have failed the run).
+      `orchestrator validate` OK (113 steps).
+- [x] Balance USB dropped during the rail move (14:10:45), leaving cell4
+      with a stale handle. Restarted cell4; diagnose 200. Issue #70.
+- [ ] Bench run of the 1203 1cycle file. NOT VERIFIED. Issue #70.
+- [x] Repeat for filming: run `20261203T052516Z-analysis_arm_only_1203`
+      completed 14/14 (14:25-14:30 KST), same line counts as the first.
+      Balance 8.1286 g before, -0.0029 g after: the arm did take the vial
+      off the balance this time. Issue #70.
+- [x] 2026-12-03 15:25 KST: on request, cell5 ball-screw Z homed, then
+      lowered to the stored dispense position 421.0 mm at 10 % (motor
+      reported Complete; `z_mm` is the commanded value, not an encoder
+      readback). Left DOWN: home it before cell7 moves. Issue #70.
+- [x] cell5 Z jogged on request, 421.0 -> 371.0 -> 386.0 mm, to re-teach the
+      dispense position. Operator confirmed 386.0; saved as
+      `c5_z_dispense_mm` in the 1203 1cycle file only (other scenarios
+      keep 421.0). `orchestrator validate` OK. Issue #70.
+- [x] cell5 Z homed again (0.0 mm, origin switch reached); no longer
+      blocking cell7. Issue #70.
+- [x] Run `20261203T063337Z-analysis_arm_only_1203`: completed 14/14
+      (15:33-15:38 KST), same line counts as before. Balance 8.121 g
+      before, -0.0027 g after (vial taken). Issue #70.
+- [x] 2026-12-03 15:40 KST: cell5 Z lowered to the re-taught dispense
+      position, 386.0 mm, on request. Left DOWN: home it before cell7
+      moves. Issue #70.
+- [x] Operator checked the 386.0 mm position; cell5 Z homed again
+      (0.0 mm), no longer blocking cell7. Issue #70.
+- [ ] 2026-12-03: restart the cell3 server, on request. NOT DONE from
+      NUC1: cell3 runs on NUC2 (192.168.0.120) and SSH there is refused
+      (port 22). cell3 `/v1/health` answered 200 before the attempt.
+      Handed the operator the NUC2 commands; noted that config.toml says
+      cell2/cell3 use `test_gantry_server_shinyeong.py` while
+      `L1Server.sh cell3` starts `python -m server`. Issue #71.
+- [x] cell3 restarted over SSH (`innocore_nuc_2`, port 6800 per
+      ~/.ssh/config; the earlier "SSH refused" was port 22). Old server
+      (test_gantry_server_shinyeong.py, pid 121116) had lost its X adapter
+      (`FtdiError: [Errno 19] No such device`); /v1/status gave 500 and two
+      init runs failed on cell3 diagnose timeouts. Issue #71.
+- [ ] cell3 server REFUSES TO START, twice: X motor (adapter NTB3FXCE,
+      present on USB) does not answer an encoder read; Z_A/Z_B read fine.
+      Needs a check of X motor power and CAN wiring at the bench. cell3 is
+      DOWN until then. Issue #71.
+- [ ] cell3 relaunch, third attempt on request: same REFUSED (X on
+      NTB3FXCE unread, Z_A/Z_B fine). Still DOWN. Issue #71.
+- [ ] cell3 relaunch, fourth attempt: same REFUSED. NTB3FXCE now
+      enumerates at USB 3-7.4.1 (wiring note says 3-7.3.1). Issue #71.
+- [x] cell3 relaunch, fifth attempt: server UP (pid 133746 on NUC2).
+      All three axes read at start (X -0.000, Z_A -0.001, Z_B 0.001 mm),
+      Uvicorn on :17058, health 200. Issue #71.
+- [x] cell2 restarted on request over SSH. Old server (pid 120234) had
+      the same lost-adapter error (`FtdiError: [Errno 19] No such
+      device`, /v1/status 500). New pid 134503: all axes read (X 250.004,
+      Z_A 2.998, Z_B 3.009 mm — the head was left at its cell2 station,
+      raised), health 200. Issue #71.
+- [x] `c2_x_mm` 250.004 -> 245.0 in the 1203 1cycle 12ul file only, on
+      request. `orchestrator validate` run. NOT VERIFIED on the bench:
+      cell2 has not been driven to X 245. Issue #71.
+- [x] 1203 1cycle 12ul file: c5_soak_s and c5_dry_s 5 -> 15 s (lamp hold
+      and fan dry), on request. `orchestrator validate` OK (113 steps).
+- [x] New `1203_1cycle_1202_12ul_no_hotplate_cell1_dispense.yaml`: copy of
+      the above with cell2/cell3 pump init + dispense (+ asserts) removed;
+      their heads still descend and retract. Validate OK (105 steps).
+      NOT VERIFIED on the bench. Issue #71.
+- [x] `..._cell1_dispense.yaml` reworked on request to NOT USE cell2/cell3
+      at all (31 steps removed: diagnose, homing, rail stops, descents,
+      cell3 X-home, shutdown homes; their clauses dropped from
+      verify_all_gantries_up / verify_shutdown). Rail goes cell1 ->
+      rail_end in one move (~486 mm; the 960 mm shutdown move took 40.6 s,
+      timeout 240 s). Added an operator `pause` on rail_home: confirm
+      cell2/cell3 heads UP and cell3 at X 0. Validate OK (74 steps).
+      NOT VERIFIED on the bench. Issue #71.
+- [x] `..._cell1_dispense.yaml`: on request, cell2/cell3 get back ONLY the
+      initial gantry/home + verify (heads up, X 0); the operator pause on
+      rail_home is removed since homing now guarantees that. Validate OK
+      (78 steps). NOT VERIFIED on the bench. Issue #71.
+- [x] Both 1203 12ul files: c5_soak_s / c5_dry_s 15 -> 5 s on request.
+      Validate OK (113 / 78 steps).
+- [x] Both 1203 12ul files: c5_soak_s / c5_dry_s 5 -> 10 s on request.
+      Validate OK (113 / 78 steps).
+- [x] Summarised the init section (steps up to rail_park_home) of
+      `scenarios/opening_ceremony/3DispenseFullwash_1203.yaml` on request;
+      no file changed. Noted: identical to the production 1203 12ul file;
+      redundant `rail_park_home`; stale "215" Z comment; sibling
+      `init_1203.yaml` is init_1014_nocell5 (no cell5); `name` not renamed.
+      Issue #71.
+- [x] `opening_ceremony/3DispenseFullwash_1203.yaml`: removed the shutdown
+      (cell1-3 gantry/home, rail_home_shutdown, verify_shutdown) and final
+      witnesses (final_rail, final_cell1, verify_end_state), which overlap
+      init_1203.yaml. Run now ends with the rail at rail_end_mm; init_1203
+      must follow. Validate OK (105 steps). NOT VERIFIED on the bench.
+      Issue #71.
+- [x] New `scenarios/opening_ceremony/fan_only_1203.yaml` and
+      `lamp_only_1203.yaml`: cell5 plug on, 5 s hold, off (retried), then
+      a fresh GET witness. Both validate (8 steps).
+- [x] fan_only_1203 VERIFIED on the bench: run
+      `20261203T104501Z-fan_only_1203` completed 8/8; plug reported on at
+      10:45:01.8Z, off at 10:45:07.2Z, state GET off afterwards.
+- [x] lamp_only_1203 VERIFIED on the bench by the operator (who
+      confirmed the lamp gate): run `20261203T104544Z-lamp_only_1203`
+      completed 8/8; plug1 on at 10:45:48.0Z, off at 10:45:53.4Z, state
+      GET off afterwards. Issue #71.
+- [x] `1203ZensorWashFast.lua` added to `allowed_programs` in
+      server/nuc1/cell7.toml, on request (run
+      `20261203T105025Z-analysis_arm_only_1203` had failed with HTTP 400
+      "not in allowed_programs"). The toml parses.
+- [x] cell7 server restarted on request (old pid 390152, idle, no active
+      run; new pid 411819). Health 200; diagnose: arm ok/ready, and
+      `program.allowed` now lists 1203ZensorWashFast.lua.
+- [ ] Presence of 1203ZensorWashFast.lua on fr5_b still unconfirmed
+      (not in the 05:08Z probe; diagnose does not list controller files).
+      First run of it will show. Issue #71.
+- [x] `opening_ceremony/one_dispense_fastwash_1203.yaml`: removed the
+      shutdown (init_cell1_shutdown, rail_home_shutdown, verify_shutdown)
+      and final witnesses (final_rail, final_cell1, verify_end_state),
+      which overlap init_1203.yaml. Run ends with the rail at rail_end_mm;
+      init_1203 must follow. Validate OK (72 steps). NOT VERIFIED on the
+      bench. Issue #71.
+- [x] Run `20261203T110914Z-one_dispense_fastwash_1203` failed at
+      verify_arm7_wash: 1203ZensorWashFast.lua completed at line 53 /
+      152.5 s (same as run 20261203T110140Z), but the file's
+      analysis_wash_last_line is 61 (set for 1203ZensorWash.lua). Set to
+      52 on the operator's OK; validate OK (72 steps). NOT VERIFIED by a
+      re-run. Fan/dry and init_head.lua did not run;
+      rail left at rail_end_mm. Issue #71.
+- [x] cell4 restarted on request. Run
+      `20261203T112242Z-three_dispense_fullwash_1203` had failed at the
+      start on "cell4 GET diagnose -> HTTP 500" (log: termios
+      Input/output error, balance serial dropped again). No active run;
+      rail idle at 18.6 mm. Old pid 391598 -> new 414513
+      (test_cell4_server_shinyeong.py via L1Server.sh). Issue #71.
+- [x] New `opening_ceremony/one_dispense_fastwash_after_arm_1203.yaml`:
+      one_dispense_fastwash_1203 starting after cell6 has placed the vial
+      (order: init_1203 -> synthesis_arm_only_1203 -> this). Dropped cell6
+      steps and the init steps init_1203 does (cell1-3 homes, rail home);
+      kept read-only pre-flight, cell5 Z home + pump init, and a fresh
+      cell1-3 read asserting all six Z motors up before the rail moves.
+      Validate OK (59 steps). NOT VERIFIED on the bench. Issue #71.
+- [ ] Opening-ceremony scenario set tracked in issue #72 (supersedes
+      the #71 tags on the scenario entries above; #71 stays the ops log).
+      Bench run of one_dispense_fastwash_after_arm_1203 pending.
+- [x] Misread corrected: the operator meant "after cell7's
+      pick_and_place_vial.lua", not after cell6. Deleted
+      `one_dispense_fastwash_after_arm_1203.yaml` (mine, untracked, never
+      run) and wrote `one_dispense_fastwash_after_vial_1203.yaml`:
+      pre-flight cell7+cell5, cell5 Z home + pump init, arm7_enable, then
+      the source tail from arm7_pick_and_place_head to init_head. Only
+      cell7/cell5 called. Validate OK (34 steps). NOT VERIFIED on the
+      bench. Issue #72.

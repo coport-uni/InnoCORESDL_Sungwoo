@@ -26,3 +26,6 @@ runs/
 *.swo
 .DS_Store
 Thumbs.db
+
+# L1Server.sh server logs
+logs/

@@ -1,0 +1,66 @@
+# lamp_only_1203.yaml — 2026-12-03. cell5's IR lamp (Tapo plug1,
+# 192.168.0.237) ALONE: switch it on, hold lamp_on_s (5 s), switch it off.
+# No other cell is called and nothing moves.
+#
+# Steps: read the plug state, ON + assert, hold, OFF (retried, so a
+# dropped plug call does not leave it on) + assert, then a fresh GET of
+# the state as an independent witness that it really ended off.
+#
+# lamp/ is a hazard prefix: the orchestrator holds lamp_on for the operator's
+# confirmation before switching it on.
+#
+# `is_on` is what the Tapo plug reports, not proof the device ran —
+# check by eye that it actually came on.
+
+name: lamp_only_1203
+description: "cell5 IR lamp on for lamp_on_s seconds, then off. Nothing moves."
+
+params:
+  lamp_on_s: 5.0
+
+defaults:
+  on_fail: abort
+  timeout_s: 30.0
+
+steps:
+  - id: lamp_state_before
+    cell: cell5
+    action: lamp/state
+    method: GET
+    timeout_s: 20.0
+    save_as: before
+
+  - id: lamp_on
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: true
+    save_as: switched_on
+
+  - id: verify_lamp_on
+    assert: "${switched_on.is_on} == True"
+
+  - id: lamp_hold
+    wait_s: ${params.lamp_on_s}
+
+  - id: lamp_off
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: false
+    on_fail: retry
+    retries: 2
+    save_as: switched_off
+
+  - id: verify_lamp_off
+    assert: "${switched_off.is_on} == False"
+
+  - id: lamp_state_after
+    cell: cell5
+    action: lamp/state
+    method: GET
+    timeout_s: 20.0
+    save_as: after
+
+  - id: verify_lamp_ended_off
+    assert: "${after.is_on} == False"

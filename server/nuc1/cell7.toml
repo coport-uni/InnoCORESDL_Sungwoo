@@ -35,6 +35,11 @@ program_dir = "/fruser"
 # Both confirmed present on this controller with probe_arm_lua.py.
 allowed_programs = ["Cell7Test1.lua", "pick_and_place_vial.lua",
                     "pick_and_place_head.lua", "zensor.lua",
-                    "ZensorWash.lua", "init_head.lua"]
-max_program_s = 420.0   # 7 min (2026-11-16): arm actions can exceed 5 min
+                    "ZensorWash.lua", "init_head.lua",
+                    "ZensorWashFinveMin.lua",
+                    # 2026-12-03: confirmed on this controller (probe_arm_lua.py)
+                    "1203zensor.lua", "1203ZensorWash.lua",
+                    # 2026-12-03: added on the operator's request
+                    "1203ZensorWashFast.lua"]
+max_program_s = 1020.0  # 17 min (2026-11-19): raised from 7 min (420 s) at operator request
 program_poll_s = 0.5

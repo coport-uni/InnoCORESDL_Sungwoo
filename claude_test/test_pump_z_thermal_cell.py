@@ -371,3 +371,57 @@ def test_reopen_that_cannot_open_the_port_is_a_transport_error(
 
     with pytest.raises(TransportError, match="reopen on /dev/ttyACM0 failed"):
         cell.read_hotplate()
+
+
+# ── No hotplate (issue #69) ────────────────────────────────────────────────
+
+
+def _cell_without_hotplate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[PumpZThermalCell, FakePlug]:
+    """A cell5 built from a config with no ``[hotplate]`` table."""
+    monkeypatch.setattr(
+        pump_z_thermal_cell.MKSMotor,
+        "stop_group_hard",
+        staticmethod(lambda motors: None),
+    )
+    plug = FakePlug()
+    config = PumpZThermalConfig(
+        pump_enabled=False,
+        hotplate_enabled=False,
+        lamp_target=LAMP_IP,
+        fan_target=FAN_IP,
+    )
+    return PumpZThermalCell(None, object(), None, plug, config, None), plug
+
+
+def test_no_hotplate_routes_answer_409(monkeypatch) -> None:
+    cell, _ = _cell_without_hotplate(monkeypatch)
+    calls = [
+        cell.read_hotplate,
+        lambda: cell.set_hotplate_temperature(50.0),
+        lambda: cell.set_hotplate_heater(enabled=True),
+        lambda: cell.set_hotplate_speed(100.0),
+        lambda: cell.set_hotplate_stirrer(enabled=True),
+    ]
+    for call in calls:
+        with pytest.raises(WrongStateError, match="no hotplate configured"):
+            call()
+
+
+def test_no_hotplate_diagnoses_and_reports_clean(monkeypatch) -> None:
+    cell, _ = _cell_without_hotplate(monkeypatch)
+    assert cell.diagnose()["hotplate"] == {"present": False, "ok": True}
+    status = cell.status()
+    assert status["hotplate_c"] is None
+    assert status["hotplate_target_c"] is None
+
+
+def test_no_hotplate_stop_still_switches_the_plugs_off(monkeypatch) -> None:
+    cell, plug = _cell_without_hotplate(monkeypatch)
+    cell.set_lamp(enabled=True)
+    cell.set_fan(enabled=True)
+    plug.switched.clear()
+    cell.stop()  # no hotplate failure to report
+    assert plug.switched == [(LAMP_IP, False), (FAN_IP, False)]
+    cell.close()  # must not touch a hotplate that was never opened

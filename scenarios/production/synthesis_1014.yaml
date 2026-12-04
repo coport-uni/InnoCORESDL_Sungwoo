@@ -305,10 +305,10 @@ steps:
     action: arm/program
     body:
       name: "${params.program}"
-    # Above the cell's own max_program_s (420 s) so the CELL times out
+    # Above the cell's own max_program_s (1020 s) so the CELL times out
     # first and issues ProgramStop; an L2 timeout would only drop the
     # connection and leave the controller executing.
-    timeout_s: 480.0
+    timeout_s: 1080.0
     save_as: prog
 
 

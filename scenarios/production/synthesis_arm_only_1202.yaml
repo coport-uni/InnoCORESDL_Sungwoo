@@ -1,0 +1,91 @@
+# synthesis_arm_only_1109.yaml — 2026-12-02. The SYNTHESIS-STAGE ARM ALONE,
+# taken from 1cycle_1109_2ml.yaml (steps diag_cell6 .. verify_arm_done).
+#
+# Only cell6 (FR5 fr5_a, 192.168.0.58) moves: it enables, runs
+# Task1_original.lua (the vial placement), and the run ends. No rail, no
+# gantry, no pump, no cell5/cell7 step. Params, timeouts and asserts are
+# copied unchanged from the source file — re-measure there, then copy here.
+#
+# ── THE RAIL MUST ALREADY BE AT HOME ────────────────────────────────────
+# The arm's program places the vial on the balance at rail_home_mm; on
+# 2026-09-30 it faulted (1/149, line 22) with the rail left at a station.
+# The source file moves the rail home first; this one does NOT move it.
+# Instead cell4 is READ (status, no motion) and the run aborts before the
+# arm moves if the rail is not within rail_tol_mm of home. Run init_1014
+# (or move the rail home) first. cell4's server must therefore be up.
+#
+# Servers needed: cell6, cell4 (read only).
+#   python -m orchestrator validate scenarios/production/synthesis_arm_only_1109.yaml
+#   python -m orchestrator run scenarios/production/synthesis_arm_only_1109.yaml --step-mode
+
+name: synthesis_arm_only_1202
+description: >
+  Synthesis-stage arm only: cell6 runs Task1_original.lua (vial placement),
+  after checking the arm is ready and the rail is parked at home. Nothing
+  else moves.
+
+params:
+  # ── cell6 ── (copied from 1cycle_1109_2ml.yaml; reasoning lives there)
+  program: "Task1_original.lua"
+  # Re-measured 2026-11-19: the edited script completes in 15.24 s at
+  # last_line 19. Floors separate a complete run from a partial one
+  # (5.7 s on 2026-09-13).
+  arm_last_line: 19
+  arm_min_elapsed_s: 12.0
+
+  # ── cell4 (read only) ──
+  rail_home_mm: 17.98
+  rail_tol_mm: 2.0
+
+defaults:
+  on_fail: abort          # a motion step must never be retried blindly
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: nothing moves until both answer ─────────────────────
+  - id: diag_cell6
+    cell: cell6
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d6
+
+  - id: verify_arm_ready
+    assert: "${d6.arm.ok} == True and ${d6.arm.ready} == True and ${d6.program.running} == False"
+
+  # Read-only: status() reads the encoder and reports null on a failed
+  # RS485 read, which fails this assert rather than passing as 0.0.
+  - id: rail_status
+    cell: cell4
+    action: status
+    method: GET
+    timeout_s: 20.0
+    save_as: rs
+
+  - id: verify_rail_at_home
+    assert: "${rs.stage_x_mm} - ${params.rail_home_mm} <= ${params.rail_tol_mm} and ${params.rail_home_mm} - ${rs.stage_x_mm} <= ${params.rail_tol_mm}"
+
+  # ── cell6: the arm runs alone ───────────────────────────────────────
+  - id: arm_enable
+    cell: cell6
+    action: arm/enable
+    save_as: en
+
+  - id: verify_enabled
+    assert: "${en.fault_cleared} == True"
+
+  - id: arm_program
+    cell: cell6
+    action: arm/program
+    body:
+      name: "${params.program}"
+    # Above the cell's own max_program_s (1020 s) so the CELL times out
+    # first and issues ProgramStop; an L2 timeout would only drop the
+    # connection and leave the controller executing.
+    timeout_s: 1080.0
+    save_as: prog
+
+  # `completed` alone does not prove the script ran to its end — see the
+  # arm_last_line notes in 1cycle_1109_2ml.yaml.
+  - id: verify_arm_done
+    assert: "${prog.completed} == True and ${prog.last_line} >= ${params.arm_last_line} and ${prog.elapsed_s} >= ${params.arm_min_elapsed_s}"

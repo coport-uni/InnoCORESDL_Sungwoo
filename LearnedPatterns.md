@@ -1862,3 +1862,57 @@ run such scripts from a file.
   with `--help`; a `claude_test/` tool without `argparse` runs on any
   argument. And after any such probe, check `/v1/diagnose` (not
   `/v1/health`, which answers from cache) on every cell on that NUC.
+
+## 52. A long `pump/cycle` cannot be cut short from software, and on cell5 `/v1/stop` would also kill the heater
+
+- **Problem**: (2026-11-17, issue #62) A 4 mL prime on cell5
+  (`pump/cycle` 32 x 125 uL) was sent with `curl`, and the operator
+  wanted it stopped partway. Killing the client did not stop the pump.
+  `/v1/status` timed out until all the cycles had finished. Before that,
+  single and 5-cycle dispenses had returned HTTP 200 with
+  `cycles_done` correct while no liquid came out at all.
+- **Cause**: Every L1 route, `/v1/stop` and `/v1/status` included, runs
+  under the same `request.app.state.lock` (`server/routes.py`). A running
+  cycle therefore holds the lock until it ends, and a client disconnect
+  does not cancel the worker thread. On cell5, `stop()` also switches
+  off the hotplate, lamp and fan. So a queued `/v1/stop` would only have
+  run *after* the pump finished, and then cut the heat as well. The
+  no-flow was simpler: there was no liquid vial at the intake, and then
+  the dispense line held air. `cycles_done` counts plunger strokes, not
+  liquid.
+- **Fix**: Did not send `/v1/stop`. Let the prime finish on its own,
+  then confirmed with `/v1/status` (busy false, plunger 0). After the
+  operator placed the intake vial and primed the line, the reduced full
+  cycle (`1109_2ml_1cycle.yaml`, run 20261117T091103Z) dispensed
+  correctly at Z 421.0.
+- **Rule**: Size long priming jobs as several short `pump/cycle` calls,
+  so a stop can land between them. To interrupt a cycle that is already
+  running, cut pump power at the bench, then run `pump/initialize`;
+  `/v1/stop` cannot do it. Never take HTTP 200 or `cycles_done` as proof
+  of flow. Check by eye that the intake vial has liquid and the tip
+  delivers.
+
+## 53. Editing an FR5 Lua script on the controller silently invalidates the scenario's completion floors
+
+- **Problem**: (2026-11-19) `one_cycle_2ml_1109` (run
+  20261119T024128Z) failed `verify_arm_done`: `19 >= 29` and
+  `15.24 >= 20.0` were false. The cell reported `completed: true`,
+  fault [0,0], and the arm ended back at its start pose. The run before
+  it, 44 minutes earlier, had passed at line 29 in 29.3 s.
+- **Cause**: The operator had edited `Task1_original.lua` on the
+  controller between the two runs and re-taught its points. The script
+  is shorter now, and its start pose moved by 1-2 deg on J4-J6. The cell
+  never reads the script, so `arm_last_line` and `arm_min_elapsed_s` in
+  the scenarios are the only record of what a complete run looks like,
+  and they still held the old script's values. The tell was the
+  `arm_enable` joints: they differed from 20+ earlier runs, which had all
+  matched within 0.003 deg.
+- **Fix**: Re-measured from the failing run and set the floors to
+  `arm_last_line: 19` and `arm_min_elapsed_s: 12.0` in
+  `scenarios/production/1cycle_1116.yaml`, `1cycle_1014.yaml` and
+  `1109_2ml_1cycle.yaml`.
+- **Rule**: When a controller-side Lua script changes, re-measure its
+  last line and elapsed time on the bench, then update every scenario
+  that runs that program (grep `program: "<name>"`). If the `arm_enable`
+  joints differ from the usual start pose, suspect a script edit or a
+  manual jog before you suspect the cell.

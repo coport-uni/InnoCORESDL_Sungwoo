@@ -131,6 +131,9 @@ def _load_pump_z_thermal(
         z_serial=zstage.get("serial"),
         z_coord_invert=bool(zstage.get("coord_invert", True)),
         home_dir_z=int(zstage.get("home_dir", 0)),
+        # No [hotplate] table = the plate is a fixed, uncontrolled
+        # fixture; hotplate routes answer 409.
+        hotplate_enabled="hotplate" in raw,
         hotplate_port=hotplate.get("port"),
         max_celsius=float(hotplate.get("max_celsius", DEFAULT_MAX_CELSIUS)),
         lamp_target=lamp.get("target", "all"),
