@@ -1916,3 +1916,28 @@ run such scripts from a file.
   that runs that program (grep `program: "<name>"`). If the `arm_enable`
   joints differ from the usual start pose, suspect a script edit or a
   manual jog before you suspect the cell.
+
+## 56. Lab-camera footage of a still bench "changes" by 8 grey levels in 10 s: lighting flicker, not motion
+
+- **Problem**: (2026-12-22) A 10 s recording of cam2 (`192.168.0.94`,
+  sub stream, 704x480) with nothing moving gave a mean absolute grey-level
+  difference of 0.1-0.3 between frames 0.5 s apart, spikes of ~4 every
+  1.67 s, and 8.7 between the first and the last frame. A naive
+  "first frame vs last frame" check would have reported that a stationary
+  arm had moved.
+- **Cause**: Two things stacked. (1) The spikes line up with the stream's
+  keyframes (`ffprobe`: an I-frame every 1.667 s), where the compression
+  texture changes. (2) The drift is real light: a signed difference map
+  shows horizontal bands of +/-20 levels rolling through the frame, the
+  room lighting beating against the camera's exposure. Phase correlation
+  found no image shift (< 0.03 px). Downscaling to 20 px wide, blurring,
+  subtracting or dividing by each row's mean all left 3-7 levels.
+- **Fix**: `claude_test/record_cam.py` measures the *share of pixels*
+  whose grey level changed by more than 30 (after a 320 px downscale and
+  a 5x5 blur), not the mean difference. On the same still recording:
+  30 levels gives 0.000 % for every pair of frames, 20 levels gives 1.4 %.
+  The main stream (2560x1440) read 0.000 % too.
+- **Rule**: Never judge "moved / returned" on this bench with a mean
+  frame difference; measure a still recording first and pick a change
+  level the flicker never crosses. Arm-motion thresholds (plan §5, C1/C2)
+  still have to be measured on a moving arm.

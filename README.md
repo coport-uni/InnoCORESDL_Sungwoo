@@ -5,6 +5,74 @@ teaches two lab computers (NUC1, NUC2) to run chemistry-lab hardware —
 syringe pumps, motorized stages, a balance, a hotplate, an IR lamp — from
 **scenario files** instead of a human clicking buttons.
 
+## Quick Start — switch a fan on and off from a scenario file
+
+The smallest real run on this bench: a **scenario file** (a YAML list of
+steps) asks the **orchestrator** (the program that reads scenarios) to
+tell **cell5's server** (the program that owns cell5's devices) to switch
+the drying fan on for 5 seconds and off again. Nothing moves, nothing
+heats; the only device that changes state is the fan's smart plug.
+
+![cell5's fan switched on for 5 s and off by fan.yaml, seen by lab camera cam2](docs/media/quickstart_fan_20261222.gif)
+
+*The run below, filmed by lab camera cam2 on 2026-12-22 (the fan is on
+the right; the robot arm does not move). Full-resolution video:
+[`docs/media/quickstart_fan_20261222.mp4`](docs/media/quickstart_fan_20261222.mp4)
+(2560x1440, 13.5 s, 4.7 MB).*
+
+**You need:** the bench LAN (`192.168.0.x`); NUC2 with cell5's devices
+plugged in, including the fan's Tapo smart plug at `192.168.0.77`; and the
+plug account file `external/SmartPlugController/secure.env`, which is not
+in git (ask the bench owner).
+
+```bash
+# 1. Both NUCs: get the code and its dependencies (Python 3.12)
+git clone --recurse-submodules https://github.com/coport-uni/InnoCORESDL_Sungwoo.git
+cd InnoCORESDL_Sungwoo
+conda activate sdl
+pip install -r requirements.txt
+
+# 2. NUC2: start cell5's server (port 17062) and leave it running
+cp server/nuc2/cell5.toml.example server/nuc2/cell5.toml   # first time only
+python -m server --config server/nuc2/cell5.toml
+
+# 3. NUC1, a new terminal: check that cell5 answers and the fan is off
+curl -s http://192.168.0.120:17062/v1/health
+curl -s http://192.168.0.120:17062/v1/fan/state
+
+# 4. NUC1: check the scenario without touching anything, then run it
+python -m orchestrator validate scenarios/opening_ceremony/fan.yaml
+python -m orchestrator run scenarios/opening_ceremony/fan.yaml
+```
+
+**What you should see:** `validate` prints `fan: ok (8 steps)`, and `run`
+prints this (recorded on the bench, 2026-12-22):
+
+```text
+run 20261222T090432Z-fan started (8 steps)
+  [ok ] fan_state_before  cell5/fan/state  0.182s
+  [ok ] fan_on  cell5/fan/switch  0.429s
+  [ok ] verify_fan_on  assert/assert  0.0s
+  [ok ] fan_hold  wait/wait  5.018s
+  [ok ] fan_off  cell5/fan/switch  0.421s
+  [ok ] verify_fan_off  assert/assert  0.0s
+  [ok ] fan_state_after  cell5/fan/state  0.194s
+  [ok ] verify_fan_ended_off  assert/assert  0.0s
+
+run 20261222T090432Z-fan: completed
+```
+
+The fan spins up within about a second of `fan_on` and, once switched
+off, coasts for several seconds before it stops. The plug saying "on" is
+not proof the fan turned, so look at the fan.
+
+Each run leaves a record under `runs/<UTC>-fan/` (not in git). To stop
+the server, press `Ctrl-C` in its terminal. The sections below explain
+the layers, the other cells, and the scenarios that move hardware; read
+"Safety gaps" before running any of those.
+
+---
+
 If you have never seen a system like this, start with the picture:
 
 ```mermaid
@@ -730,7 +798,9 @@ changes.
 
 ---
 
-## Quick start
+## Quick start (all cells)
+
+The one-fan version is at the [top of this file](#quick-start--switch-a-fan-on-and-off-from-a-scenario-file).
 
 ```bash
 conda activate sdl                      # Python >= 3.12; on NUC2 use

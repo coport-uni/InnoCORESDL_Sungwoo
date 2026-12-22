@@ -12,6 +12,8 @@
 -e ./external/PrecisionScaleController         # balance   -> import entris_ii
 -e ./external/ESP32S3BOX3MotorController       # XZ gantry -> import mks_motor
 -e ./external/LinearMotorController            # linear Y  -> import LinearMotorController
+-e ./external/URRobotController               # UR7e arm  -> import URRobotController
+                                               #   (pulls ur_rtde, opencv-python, requests)
 
 # ── Transports / libs the drivers + cell need ──────────────────────────────
 pyserial>=3.5    # pump (sy01b), balance (entris_ii), linear rail over serial
