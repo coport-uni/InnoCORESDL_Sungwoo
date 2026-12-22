@@ -2,7 +2,7 @@
 
 Reads a TOML config (device tables — ``[pump]`` / ``[stage]`` / ``[balance]``
 / ``[linear]`` / ``[zstage]`` / ``[hotplate]`` / ``[lamp]`` / ``[fan]`` /
-``[arm]`` —
+``[arm]`` / ``[ur_arm]`` —
 plus ``[server]`` for host/port/log level), opens the cell once, and hands
 the live app to uvicorn. The tables present select the cell shape, so
 ``--config`` alone is enough. Single worker — multiple workers would each
@@ -34,6 +34,7 @@ if TYPE_CHECKING:  # annotations only — never imported at run time
     from cell.balance_linear_cell import BalanceLinearConfig
     from cell.pump_gantry_cell import Config
     from cell.pump_z_thermal_cell import PumpZThermalConfig
+    from cell.ur_arm_cell import UrArmConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,9 +173,32 @@ def _load_arm(path: Path) -> tuple[ArmConfig, ServerConfig]:
     return cell_cfg, server_cfg
 
 
+def _load_ur_arm(path: Path) -> tuple[UrArmConfig, ServerConfig]:
+    """Parse a UR arm cell config (cell7 from 2026-12-22, cell6 later).
+
+    Args:
+        path: The TOML config path.
+
+    Returns:
+        The UR arm config and the server config.
+    """
+    from cell.ur_arm_cell import UrArmConfig
+
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    server = raw.get("server", {})
+    cell_cfg = UrArmConfig.from_toml(raw.get("ur_arm", {}))
+    server_cfg = ServerConfig(
+        host=server.get("host", "0.0.0.0"),
+        port=int(server.get("port", 17066)),  # cell7 default
+        log_level=server.get("log_level", "info"),
+    )
+    return cell_cfg, server_cfg
+
+
 def _infer_cell(path: Path) -> str:
     """Pick the cell shape from the config's tables so `--config` alone selects
-    it. An ``[arm]`` table → ``arm`` (cell6, cell7 — the only cell with
+    it. A ``[ur_arm]`` table → ``ur_arm`` (a UR arm, cell7 from
+    2026-12-22); an ``[arm]`` table → ``arm`` (cell6, cell7 — the only cell with
     no serial device at all); a ``[zstage]`` / ``[hotplate]`` / ``[lamp]``
     / ``[fan]`` table → ``pump_z_thermal`` (cell5, Cell 5 — checked before
     cell1–3 because it also has a ``[pump]`` table); a ``[linear]`` (or
@@ -182,6 +206,8 @@ def _infer_cell(path: Path) -> str:
     ``pump_gantry`` (cell1–3).
     ``--cell`` overrides this."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    if "ur_arm" in raw:
+        return "ur_arm"
     if "arm" in raw:
         return "arm"
     if any(table in raw for table in ("zstage", "hotplate", "lamp", "fan")):
@@ -208,10 +234,12 @@ def main(argv: list[str] | None = None) -> int:
             "balance_linear",
             "pump_z_thermal",
             "arm",
+            "ur_arm",
         ),
         default=None,
         help=(
-            "Cell shape to serve. Omit to auto-detect from the config: an "
+            "Cell shape to serve. Omit to auto-detect from the config: a "
+            "[ur_arm] table → 'ur_arm' (UR arm), an "
             "[arm] table → 'arm' (cell6, cell7), a "
             "[zstage]/[hotplate]/[lamp]/[fan] table → 'pump_z_thermal' "
             "(cell5), a "
@@ -240,6 +268,11 @@ def main(argv: list[str] | None = None) -> int:
 
         bl_cfg, server_cfg = _load_balance_linear(cfg_path)
         factory = lambda: BalanceLinearCell.open(bl_cfg)  # noqa: E731
+    elif cell_kind == "ur_arm":
+        from cell.ur_arm_cell import UrArmCell
+
+        ur_cfg, server_cfg = _load_ur_arm(cfg_path)
+        factory = lambda: UrArmCell.open(ur_cfg)  # noqa: E731
     elif cell_kind == "arm":
         from cell.arm_cell import ArmCell
 
