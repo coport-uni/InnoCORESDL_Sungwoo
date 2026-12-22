@@ -101,6 +101,10 @@ POWER_POLL_S = 0.25
 #: that re-latches (the FR5 did; the UR is unmeasured, so the check
 #: stays).
 SETTLE_WATCH_S = 1.0
+#: After a stop or a timeout, how long ``await_program`` waits for the
+#: encoder to read at rest before it answers. Measured 193 ms from
+#: 0.77 rad/s (M1); 2 s is ~10x that.
+STOP_SETTLE_MAX_S = 2.0
 
 
 def _flag(text: str, healthy: str) -> int:
@@ -554,6 +558,7 @@ class UrArmCell(Cell):
             raise WrongStateError("no program in flight", command="arm")
         while True:
             if pending.stopped:
+                self._wait_at_rest()
                 raise WrongStateError(
                     f"program {pending.name} was stopped by /v1/stop",
                     command="arm",
@@ -565,6 +570,7 @@ class UrArmCell(Cell):
                 break
             if time.monotonic() - pending.started_at > pending.timeout_s:
                 self._dash("stop")
+                self._wait_at_rest()
                 self._finish(pending, "timeout")
                 raise CellTimeoutError(
                     f"program {pending.name} exceeded "
@@ -573,6 +579,7 @@ class UrArmCell(Cell):
                 )
             time.sleep(self._cfg.program_poll_s)
         if pending.stopped:
+            self._wait_at_rest()
             raise WrongStateError(
                 f"program {pending.name} was stopped by /v1/stop",
                 command="arm",
@@ -597,6 +604,26 @@ class UrArmCell(Cell):
             "last_line": None,
             "joints_deg": joints,
         }
+
+    def _wait_at_rest(self) -> bool:
+        """Block until the encoder reads at rest, at most a bounded time.
+
+        Measured 2026-12-22 (M3 HTTP bench): ``/v1/stop`` 1.0 s into
+        Test1 made ``/v1/arm/program`` answer 409 45 ms later, and the
+        joints then moved another 1.8 deg. A caller that reads the
+        answer as "the arm is still" would be wrong for ~0.2 s, so the
+        stopped and timeout answers wait for rest first. Never raises
+        (``_max_speed`` swallows read errors): it is on the stop path.
+
+        Returns:
+            True if the arm read at rest within ``STOP_SETTLE_MAX_S``.
+        """
+        deadline = time.monotonic() + STOP_SETTLE_MAX_S
+        while time.monotonic() < deadline:
+            if self._max_speed() < MOVING_RAD_S:
+                return True
+            time.sleep(START_POLL_S)
+        return False
 
     def _has_ended(self, pending: _ProgramPending) -> bool:
         """Whether a STOPPED reading means this program has ended.
