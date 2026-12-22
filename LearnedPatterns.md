@@ -1941,3 +1941,20 @@ run such scripts from a file.
   frame difference; measure a still recording first and pick a change
   level the flicker never crosses. Arm-motion thresholds (plan §5, C1/C2)
   still have to be measured on a moving arm.
+
+## 57. UR Dashboard `play` answers before the program runs, and `programState` can lag the encoder
+
+- **Problem**: (2026-12-22, M1 probe on the cell7 UR, PolyScope 5.26.3)
+  `play` answered `Starting program` in 29-41 ms, but `programState` read
+  `STOPPED` for another 30-90 ms. In one run the encoder was already
+  moving (112 ms) before `programState` said `PLAYING` (133 ms).
+- **Cause**: The Dashboard reply acknowledges the request; the program
+  state is published separately, a few controller cycles later.
+- **Fix**: A cell must not read "STOPPED" as "finished" until it has
+  first seen `PLAYING` (or encoder motion) after its own `play`, with a
+  timeout for a program that never starts. The end signal itself was
+  honest: `programState` and `running` flipped together, 87 ms *after*
+  the arm came to rest.
+- **Rule**: Same as #46 for the FR5: confirm a start before trusting an
+  end. Also, cam2's RTSP video runs about 1.2 s behind real time, so line
+  footage up with logs by events, not by the recorder's wall clock.

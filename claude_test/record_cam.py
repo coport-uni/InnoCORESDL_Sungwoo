@@ -55,6 +55,7 @@ import statistics
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -366,6 +367,7 @@ def main() -> int:
     proc = start_ffmpeg(url, args.out)
     wait_first_bytes(proc, args.out)
     started = time.monotonic()
+    started_utc = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     command_rc = None
     try:
         if command:
@@ -383,6 +385,7 @@ def main() -> int:
         "file": str(args.out),
         "stream": args.stream,
         "host": args.host,
+        "started_utc": started_utc,
         "wall_s": round(wall, 2),
         "size_mb": round(args.out.stat().st_size / BYTES_PER_MB, 3),
         "sha256": sha256(args.out),
