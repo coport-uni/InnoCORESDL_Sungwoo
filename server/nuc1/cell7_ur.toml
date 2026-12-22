@@ -1,0 +1,30 @@
+# cell7 — UR7e robot arm, ANALYSIS stage, replacing the FR5 (issue #76).
+#
+#     python -m server --config server/nuc1/cell7_ur.toml
+#
+# The [ur_arm] table selects cell/ur_arm_cell.py. Same port as the FR5
+# cell7 config (server/nuc1/cell7.toml), so the orchestrator registry
+# does not change -- and so only ONE of the two can run at a time.
+#
+# Programs are stored on the controller (pendant-authored .urp) under
+# program_dir; the repo's backup is scenarios/URRobot/Cell7_144/ (refresh
+# with claude_test/backup_ur_programs.py). Plan:
+# docs/로봇작업계획서_UR7e_cell7_20261222.md.
+#
+# SAFETY: every arm/program is motion. Operator at the bench with the
+# pendant e-stop; pendant in Remote Control.
+
+[server]
+port = 17066
+host = "0.0.0.0"
+log_level = "info"
+
+[ur_arm]
+robot_id = "ur_cell7"
+ip_address = "192.168.0.144"
+program_dir = "/programs/InnoCORE"
+# Only reviewed programs. Test1.urp: commissioning, WP1 -> WP2 -> WP3 ->
+# WP1 at 0.25 m/s, 2.3 s of motion (claude_test/probe_ur_program_cell7_20261222.md).
+allowed_programs = ["Test1.urp"]
+max_program_s = 60.0
+program_poll_s = 0.1

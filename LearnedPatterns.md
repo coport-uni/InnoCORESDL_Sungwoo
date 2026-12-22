@@ -1958,3 +1958,28 @@ run such scripts from a file.
 - **Rule**: Same as #46 for the FR5: confirm a start before trusting an
   end. Also, cam2's RTSP video runs about 1.2 s behind real time, so line
   footage up with logs by events, not by the recorder's wall clock.
+
+## 58. Confirming a UR start by encoder motion let `await_program` read the stale STOPPED as "finished"
+
+- **Problem**: (2026-12-22, first M2 motion test of `cell/ur_arm_cell.py`
+  on the cell7 UR) `start_program` returned once the encoder moved, and
+  `await_program` then read `programState` = `STOPPED` on its first poll
+  and returned `completed` about 0.1 s after `play`, with the arm still
+  moving. The test's `stop()` 0.6 s later found no program ("idle"); it
+  still sent the Dashboard `stop`, so the arm did stop mid-segment. The
+  next test then started 0.2 s after that stop, saw `PLAYING` (the stop
+  not yet reported) and was refused with a 409; nothing else moved.
+- **Cause**: #57 again, in a second place. `_confirm_started` accepted
+  encoder motion as the start (because the encoder can move before
+  `PLAYING` is reported), but the end check did not know that the state
+  it read next could still be the previous run's.
+- **Fix**: The pending program records whether `PLAYING` has been seen.
+  `STOPPED` ends the run only after that, or, for a program too short to
+  be seen playing, once the 5 s start grace has passed and the encoder is
+  at rest. The completion test now asserts the arm is at rest when
+  `await_program` returns, and every motion test first waits for the
+  controller to read STOPPED. Re-run: 18/18 passed.
+- **Rule**: When the start can be confirmed by more than one signal,
+  every reader of the end signal has to know which one fired. Fixing the
+  start race in `start_program` alone was not fixing it (cf. the
+  URRobotController gripper race that reappeared in a second reader).
