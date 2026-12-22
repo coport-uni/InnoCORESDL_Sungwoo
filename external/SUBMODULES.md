@@ -23,6 +23,7 @@ The four the cells depend on are **installable packages**, listed in
 | `PrecisionScaleController/` | coport-uni/PrecisionScaleController | `entris_ii` | Entris-II BCE224I balance (SBI). |
 | `ESP32S3BOX3MotorController/` | coport-uni/ESP32S3BOX3MotorController (fork of kkhyunhho/ESP32S3BOX3MotorController) | `mks_motor` | MKS SERVO57D XZ gantry over FTDI USB2CAN (pyftdi). Carries the paired-Z interlock (`move_sync`, `home_xz`, `stop_group_hard`) and the limit-quirk handling `PumpGantryCell` requires. Forked 2026-07-28 so bench notes can land (no write access upstream); sync from upstream when kkhyunhho advances. |
 | `LinearMotorController/` | coport-uni/LinearMotorController | `LinearMotorController` | MINAS A6 linear rail, RS485 standard protocol (`Pr5.37=0`) with the `PIDController` loop; `resolve_port` accepts a `"VID:PID"` string. |
+| `URRobotController/` | coport-uni/URRobotController | `URRobotController` | UR7e arm (cell7 from 2026-12-22, cell6 later): RTDE motion, Dashboard program control (`run_program`, `stop_program`), Robotiq Hand-E socket, wrist camera. Added for the FR5 → UR7e swap (issue #76); `docs/로봇작업계획서_UR7e_cell7_20261222.md`. |
 
 Not installed as packages — imported by path or not yet used:
 

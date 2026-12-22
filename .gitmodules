@@ -1,6 +1,7 @@
 [submodule "external/CommonClaude"]
 	path = external/CommonClaude
 	url = https://github.com/coport-uni/CommonClaude.git
+	branch = main
 [submodule "external/HotplateController"]
 	path = external/HotplateController
 	url = https://github.com/coport-uni/HotplateController
@@ -28,3 +29,6 @@
 [submodule "external/FR5ControllerVLA"]
 	path = external/FR5ControllerVLA
 	url = https://github.com/coport-uni/FR5ControllerVLA
+[submodule "external/URRobotController"]
+	path = external/URRobotController
+	url = https://github.com/coport-uni/URRobotController

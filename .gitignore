@@ -29,3 +29,6 @@ Thumbs.db
 
 # L1Server.sh server logs
 logs/
+
+# Local credentials (lab camera account, 2026-12-22). Never commit.
+.env

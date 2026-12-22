@@ -24,7 +24,7 @@ cell shapes live here (the SDLClaude reference implementations):
 
 **Drivers as submodules.** Every hardware driver is its own upstream repo,
 tracked as a **git submodule** under `external/`. The four the cells use
-are installable packages, wired into `requirements.txt` as editable
+are installable packages (plus `URRobotController`), wired into `requirements.txt` as editable
 installs, so the import name is the *package* name, not the repo name:
 
 | Repo under `external/` | Import | Device |
@@ -33,6 +33,7 @@ installs, so the import name is the *package* name, not the repo name:
 | `PrecisionScaleController` | `entris_ii` | balance |
 | `ESP32S3BOX3MotorController` | `mks_motor` | XZ gantry |
 | `LinearMotorController` | `LinearMotorController` | MINAS A6 linear rail |
+| `URRobotController` | `URRobotController` | UR7e arm (cell7; replacing the FR5) |
 
 Also present: `HotplateController` and `SmartPlugController` (imported by
 path as `external.<Repo>.<module>`), `FR5Controller` (robot arm, not
@@ -64,6 +65,16 @@ Priority, this project-level file wins on conflict.
 
 Those conventions are enforced by hooks in `.claude/settings.json` (copied
 from CommonClaude; see "Hooks" below).
+
+**No file deletion** (CommonClaude §1.1, added 2026-12; it overrides every
+other rule and a project file may tighten but never relax it). Never run
+`rm`, `rmdir`, `git clean`, `shutil.rmtree`, `os.remove` or
+`Path.unlink`, in a command or in a script, scratch paths included. To
+clear something away, move it into `_to_delete/` inside this project
+with `mv -n`, one full path at a time, never by glob, and report what
+moved; the user does the deleting. Overwrites and moves need the target
+paths shown and approved first. `git rm` of a tracked file needs the
+user's approval of the full path.
 
 SDL-specific terminology still follows **SDLClaude**
 (`kkhyunhho/SDLClaude`): **Level** = control-code depth; **Phase** = SDL
