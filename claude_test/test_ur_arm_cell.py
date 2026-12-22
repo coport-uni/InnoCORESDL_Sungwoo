@@ -267,8 +267,10 @@ def test_stop_mid_run_ends_await_as_stopped(cell) -> None:
     thread.join(timeout=10.0)
     assert stopped["program"] == "stopped"
     assert isinstance(outcome.get("error"), WrongStateError), outcome
+    # Checked at once, not after SETTLE_S: the M3 HTTP bench saw the 409
+    # come back 45 ms after stop while the arm still decelerated.
+    assert _at_rest(cell), "stopped answer returned while the arm moved"
     time.sleep(SETTLE_S)
-    assert _at_rest(cell)
     assert cell.diagnose()["program"]["controller_state"].startswith("STOPPED")
     assert cell.diagnose()["program"]["last"]["outcome"] == "stopped"
 
@@ -289,6 +291,6 @@ def test_timeout_stops_the_program(cell) -> None:
     short.start_program(TEST_PROGRAM)
     with pytest.raises(CellTimeoutError):
         short.await_program()
+    assert _at_rest(cell), "timeout answer returned while the arm moved"
     time.sleep(SETTLE_S)
-    assert _at_rest(cell)
     assert cell.diagnose()["program"]["controller_state"].startswith("STOPPED")

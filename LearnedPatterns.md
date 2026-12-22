@@ -1983,3 +1983,26 @@ run such scripts from a file.
   every reader of the end signal has to know which one fired. Fixing the
   start race in `start_program` alone was not fixing it (cf. the
   URRobotController gripper race that reappeared in a second reader).
+
+## 59. The UR cell answered "stopped" while the arm was still decelerating
+
+- **Problem**: (2026-12-22, M3 HTTP bench on the cell7 UR) `/v1/stop`
+  sent 1.0 s into `Test1.urp` made the waiting `/v1/arm/program` return
+  409 "stopped" **45 ms** later. The joints then moved another
+  **1.8 deg** in the next 0.3 s. A caller that took the answer to mean
+  "the arm is still" would have been wrong for about 0.2 s. The M2
+  pytest stop and timeout tests had passed, because they slept
+  `SETTLE_S` before checking rest.
+- **Cause**: `await_program` raised as soon as `stop()` set the pending
+  program's `stopped` flag, and `stop()` returns once the Dashboard
+  answers `Stopped`. That answer comes in milliseconds, but the
+  controller takes about 193 ms to bring the arm to rest from speed (M1).
+  The timeout path had the same gap.
+- **Fix**: `_wait_at_rest()` runs before the stopped and timed-out
+  answers. It polls the encoder until every joint is below 0.01 rad/s,
+  for at most 2 s (`STOP_SETTLE_MAX_S`), and never raises. After the fix
+  the 409 came 187 ms after the stop and the drift that followed was
+  0.011 deg. The tests now assert rest at once; the motion tier re-ran 18/18 passed.
+- **Rule**: An "it stopped" answer means the arm is at rest, not that
+  the stop command was accepted. Check rest immediately in the test; a
+  settle sleep before the check hides exactly this bug.
