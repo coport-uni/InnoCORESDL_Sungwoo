@@ -1,0 +1,23 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveL
+       HomePosition
+     Gripper Reset and Activate
+     Gripper Open (2)
+     Cam Locate
+       For object(s) found
+         MoveL
+           ZensorZig
+           Wait: 1.0
+           Gripper Close (2)
+       If no object found
+         'Cannot found Zensor'
+     MoveL
+       ZensorZigH
+       ZensorHotplateH
+       ZensorHotplate
+       Gripper Open (2)
+       Wait: 1.0
+       ZensorHotplateH
+       HomePosition

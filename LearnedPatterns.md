@@ -1917,6 +1917,54 @@ run such scripts from a file.
   joints differ from the usual start pose, suspect a script edit or a
   manual jog before you suspect the cell.
 
+## 55. FR5 Lua names are case-sensitive and do not follow one pattern; LuaDownLoad mostly returns -1
+
+- **Problem**: The Zig2-4 scenario copies (issue #74) were written with
+  `1203zensorZig3.lua`, following the base `1203zensor.lua`. A
+  `LuaDownLoad` of that name returned -7, and `GetLuaList()` on fr5_b
+  (2026-12-09) showed the file is `1203ZensorZig3.lua`, with a capital Z,
+  while Zig2 and Zig4 use a lowercase z. Separately, `LuaDownLoad` returned
+  -1 for every other file, both in one session and with one fresh process
+  per file, retried, 2 s apart. Only `1203zensorZig4.lua` came down, once.
+- **Cause**: Names are typed by hand on the WebApp, and `ProgramLoad` /
+  `allowed_programs` compare them exactly. In `Robot.__FileDownLoad`
+  (fairino SDK), -1 is the socket on port 20011 failing to connect or
+  receive. That is a different error from "file not found". The SDK
+  also never closes that socket on success.
+- **Fix**: Renamed the Zig3 entries to `1203ZensorZig3.lua` in
+  `server/nuc1/cell7.toml` and `shortcut_analysis_zig3.yaml`, then
+  restarted cell7. Line counts of the other ZigN scripts remain unmeasured.
+- **Rule**: Copy Lua names from a `GetLuaList()` read (stop the cell
+  server first), never derive them from a sibling name. Do not rely on
+  `LuaDownLoad` to measure script length. Take `last_line` from the first
+  bench run (LearnedPatterns #53).
+
+## 55. The vendored fairino `LuaDownLoad` fails most files with a bare -1; the controller itself serves them fine
+
+- **Problem**: (2026-12-21) Backing up fr5_b's Lua programs before the
+  UR7e swap, `rpc.LuaDownLoad(name, dir)` saved 3 of 21 files and
+  returned -1 (`ERR_OTHER`) for the other 18. The 3 that arrived were
+  intact, so the path, the RPC and the port were all right.
+- **Cause**: Not pinned down. The SDK's `__FileDownLoad` returns the same
+  -1 for a refused connect on port 20011, an empty `recv`, and an RPC
+  error, so its return cannot say which one happened. It connects once,
+  with no retry, straight after the `FileDownload` RPC. It also has no
+  path for an empty file: the controller sends header only, with no
+  `/b/f` tail (demoA.lua: 46 of a declared 50 bytes).
+- **Fix**: `claude_test/backup_fr5_programs.py` carries its own
+  `_fetch_lua`: the `FileDownload(0, name)` RPC, a retried connect to
+  20011, a read to the declared size, an MD5 check against the header,
+  then `SUCCESS`. Each failure names its step. With a 0.5 s gap between
+  files, 21/21 (fr5_b) and 10/10 (fr5_a) downloaded on the first attempt.
+  Two full passes on fr5_b were byte-identical.
+- **Rule**: Frame is `/f/b` + 10-digit total size + 32-char MD5 + file +
+  `/b/f`; the size counts the 46-byte header and the 4-byte tail. Do not
+  trust the SDK's -1; reproduce the transfer and read the failing step.
+  Also `GetToolCoordWithID` / `GetWObjCoordWithID` returned all zeros for
+  every slot on both arms, while `GetTCPOffset` returned fr5_a's real
+  active TCP (z = 140 mm, tool 1). Use the active-frame getters, and
+  treat the per-ID ones as unverified.
+
 ## 56. Lab-camera footage of a still bench "changes" by 8 grey levels in 10 s: lighting flicker, not motion
 
 - **Problem**: (2026-12-22) A 10 s recording of cam2 (`192.168.0.94`,
@@ -2006,3 +2054,114 @@ run such scripts from a file.
 - **Rule**: An "it stopped" answer means the arm is at rest, not that
   the stop command was accepted. Check rest immediately in the test; a
   settle sleep before the check hides exactly this bug.
+
+## 60. A UR Dashboard socket opened in Local keeps refusing after the pendant goes to Remote
+
+- **Problem**: (2026-12-28, M1b on the cell7 UR) The UR cell server had
+  been started while the pendant was in Local. After the operator
+  switched to Remote, `load` on that server's Dashboard socket was
+  refused: "Command is not allowed due to safety reasons, please switch
+  robot to Remote Control mode and reconnect to port 29999". On the same
+  socket, `is in remote control` answered `true`, so the cell's
+  `diagnose` said `ready: true` while every motion request failed with
+  a 500.
+- **Cause**: The controller decides, per connection, whether a Dashboard
+  socket may send motion-related commands, and it decides when the
+  connection opens. Switching to Remote does not upgrade sockets that
+  are already open. The read-only queries keep working, which hides it.
+- **Fix**: For now, restart the cell server so it opens a new socket.
+  The URRobotController driver has no public reconnect method; adding
+  one and calling it from `UrArmCell._dash` when a reply contains
+  "reconnect to port 29999" is the pending fix.
+- **Rule**: On a UR, "remote control: true" on a socket is not proof
+  that the socket may command. After any Local/Remote change, reconnect
+  the Dashboard before sending `load`/`play`.
+
+## 61. A pendant program left on "Loop forever" never reaches STOPPED, so every completion wait runs to its timeout
+
+- **Problem**: (2026-12-28, M1 on cell6) The operator taught `Test1.urp`
+  on cell6 with the same structure as cell7's. The probe's "full run"
+  never ended: the arm cycled WP1 -> WP3 for ~52 s until a Dashboard
+  `stop` was sent by hand. The probe would otherwise have waited out its
+  90 s timeout, and `UrArmCell` its `max_program_s`.
+- **Cause**: The `.urp`'s `MainProgram` had `runOnlyOnce="false"`, the
+  pendant's "Loop forever" box. cell7's Test1 has `runOnlyOnce="true"`.
+  Nothing in the Dashboard replies shows this; only the file does.
+- **Fix**: Stopped with Dashboard `stop` (at rest within ~0.1 s; no
+  fault). The program must be set to run once before it is used.
+- **Rule**: Before the first `play` of any newly taught `.urp`, read the
+  backup's `MainProgram runOnlyOnce`. A looping program is a timeout, not
+  a completion, in this cell.
+
+## 62. A second account block in `.env` with the same key names silently replaced the camera account
+
+- **Problem**: (2026-12-28) `record_cam.py` began failing with 401
+  Unauthorized; the URL it built had an empty user and password.
+- **Cause**: A `#RobotAccount` block had been added to `.env` below
+  `#CameraAccount`, using the same `id`/`password` keys with empty
+  values. The parser skipped `#` lines and kept the last value of each
+  key.
+- **Fix**: `read_account()` now reads only the `#CameraAccount` block
+  when that header exists, and refuses empty values with a clear
+  message.
+- **Rule**: In a shared `key=value` file, either give each account its
+  own key names or parse by section. "Last one wins" fails without any
+  warning.
+
+## 63. A string placeholder in an `assert:` interpolates without quotes, and `validate` cannot see it
+
+- **Problem**: (2026-12-28, first L2 run of `scenarios/ur_test1.yaml`)
+  `orchestrator validate` passed. The real run then failed at
+  `verify_cell7_ready` before anything moved:
+  `"ur == 'ur' and True == True ..."`: 'ur' is not a literal.
+- **Cause**: `_stringify()` renders an interpolated value with `str()`.
+  Booleans and None become Python literals, but a string arrives bare:
+  `${d7.arm.kind}` -> `ur`. The assert grammar rejects bare names. A dry
+  run has no response values, so the expression is never built until
+  the real run.
+- **Fix**: Quote the placeholder in the YAML:
+  `"'${d7.arm.kind}' == 'ur'"`.
+- **Rule**: In an `assert:`, wrap every placeholder that holds a string
+  in quotes. Numbers and booleans stay bare. A passing `validate` says
+  nothing about the asserts.
+
+## 64. A Robotiq gripper node copied from another UR targets the wrong slave ID
+
+- **Problem**: The first `DemoZensorPlace.urp` draft (2026-12-28) put
+  `slaveIds = [9]` in every `Gripper` node. On cell7 that would have
+  raised "gripper not connected" at the first gripper step.
+- **Cause**: 9 appears everywhere one looks: it is the default argument
+  of every `rq_*` function in the Robotiq_Grippers preamble
+  (`slave_id=9`), and cell6's `Robotq_test.urp` uses `[9]`. But the
+  slave ID is the gripper number set in this robot's installation, and
+  the nodes the operator saved on cell7's pendant (`DemoZensorPlace1`)
+  write `gripper_slave_ids = [2]`.
+- **Fix**: Read the ID from a `.script` this robot's pendant generated
+  (`grep gripper_slave_ids`) and set `GRIPPER_SLAVE_IDS = "[2]"` in
+  `claude_test/make_demo_zensor_place_urp.py`.
+- **Rule**: Take a gripper slave ID only from a program saved on the
+  same controller. Neither the preamble's defaults nor another robot's
+  programs tell you which gripper number this installation uses.
+
+## 65. PolyScope 5.26.4 reads a hand-written SubProgram, then rewrites it its own way
+
+- **Problem**: `DemoZensorPlace3.urp` (2026-12-28) needed SubProgram and
+  CallSubProgram nodes, but no PolyScope-saved example existed in the
+  repo or on cell6/cell7 to copy the XML from.
+- **Cause**: Not a bug. The format is XStream object serialization, so
+  the definition lives inside the *first* `CallSubProgram` as
+  `<subprogram name=...>`, and the top-level
+  `<SubProgram reference="../MainProgram/children/CallSubProgram/subprogram"/>`
+  points back at it. A subprogram nothing calls has no Call to live in.
+- **Fix**: Followed the RoboDK URP post-processor (PolyScope 3.0
+  format), with `keepSynchronizedWithDisk="false"`. The pendant opened
+  it. After the operator saved the subprograms to files, the 5.26.4
+  re-save wrote `keepSynchronizedWithDisk="true"` plus
+  `<programFile>/programs/InnoCORE/<name>.urp</programFile>`, dropped
+  `trackProgramExecution`, and renamed the nodes `<name>_1`. The
+  uncalled top-level definition (`ZensorHotplatePick`) no longer
+  appears in the program tree; it survives only as its own file.
+- **Rule**: To generate subprograms, put each definition in its first
+  Call and keep the top-level `SubProgram` as a back-reference. Do not
+  rely on an uncalled subprogram staying in the tree. The re-saved
+  `DemoZensorPlace3.urp` on cell7 is now the format to copy.

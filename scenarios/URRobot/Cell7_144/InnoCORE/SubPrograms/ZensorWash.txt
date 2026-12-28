@@ -1,0 +1,15 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveL
+       KOHDipH
+       KOHDip
+       Wait: 1.0
+       KOHDipR
+       Wait: 3.0
+       WaterDipH
+       WaterDip
+       Wait: 1.0
+       WaterDipR
+       Wait: 3.0
+       HomePosiion_1

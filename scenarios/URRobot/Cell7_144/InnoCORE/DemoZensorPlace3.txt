@@ -1,0 +1,34 @@
+ Program
+   Variables Setup
+   BeforeStart
+     Gripper Activate
+   Robot Program
+     Home
+     Gripper Open (2)
+     Call ZensorZigPick
+     Call ZensorHotplatePlace
+     MoveL
+       HomePosition
+   ZensorZigPick
+     MoveJ
+       SnapshotPos
+     Cam Locate
+       For next object
+         MoveL
+           ZensorZigH
+           ZensorZig
+           Wait: 1.0
+           Gripper Close (2)
+           'PENDANT: add If not rq_is_object_detected("2") -> Popup + Halt'
+           ZensorZigH
+       If no object found
+         'Cannot found Zensor'
+         popup("Zensor not found - program halted", title="DemoZensorPlace2", error=True, blocking=False)
+         halt
+   ZensorHotplatePlace
+     MoveL
+       ZensorHotplateH
+       ZensorHotplate
+       Gripper Open (2)
+       Wait: 1.0
+       ZensorHotplateH

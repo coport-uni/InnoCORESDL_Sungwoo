@@ -1,0 +1,166 @@
+{
+  "GetSoftwareVersion": {
+    "value": [
+      0,
+      "FR5-V1-002(V6.0)",
+      "v3.8.1",
+      "V3.7.78"
+    ]
+  },
+  "GetActualTCPNum": {
+    "value": [
+      0,
+      1
+    ]
+  },
+  "GetActualWObjNum": {
+    "value": [
+      0,
+      0
+    ]
+  },
+  "GetTCPOffset": {
+    "value": [
+      0,
+      0.0,
+      0.0,
+      140.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "GetWObjOffset": {
+    "value": [
+      0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "GetActualJointPosDegree": {
+    "value": [
+      0,
+      -46.78696434096534,
+      -119.550829594678,
+      116.5771242651609,
+      -87.05696936881186,
+      -89.28077622215346,
+      -1.489572052908415
+    ]
+  },
+  "GetActualTCPPose": {
+    "value": [
+      0,
+      -271.5474243164062,
+      137.131393432617,
+      302.4273376464843,
+      -179.9506378173828,
+      0.718183159828186,
+      44.70310974121093
+    ]
+  },
+  "GetLoadedProgram": {
+    "value": [
+      0,
+      "/fruser/Task1_original.lua"
+    ]
+  },
+  "tool_coords": {
+    "0": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "1": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "2": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "3": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "4": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "5": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "6": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "7": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "8": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "9": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "10": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "11": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "12": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "13": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    },
+    "14": {
+      "error": "Fault: <Fault -506: \"Method 'GetToolCoordWithID' not defined\">"
+    }
+  },
+  "wobj_coords": {
+    "0": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "1": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "2": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "3": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "4": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "5": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "6": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "7": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "8": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "9": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "10": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "11": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "12": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "13": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    },
+    "14": {
+      "error": "Fault: <Fault -506: \"Method 'GetWObjCoordWithID' not defined\">"
+    }
+  }
+}

@@ -41,8 +41,8 @@ curl -s http://192.168.0.120:17062/v1/health
 curl -s http://192.168.0.120:17062/v1/fan/state
 
 # 4. NUC1: check the scenario without touching anything, then run it
-python -m orchestrator validate scenarios/opening_ceremony/fan.yaml
-python -m orchestrator run scenarios/opening_ceremony/fan.yaml
+python -m orchestrator validate scenarios/fan.yaml
+python -m orchestrator run scenarios/fan.yaml
 ```
 
 **What you should see:** `validate` prints `fan: ok (8 steps)`, and `run`
@@ -70,6 +70,48 @@ Each run leaves a record under `runs/<UTC>-fan/` (not in git). To stop
 the server, press `Ctrl-C` in its terminal. The sections below explain
 the layers, the other cells, and the scenarios that move hardware; read
 "Safety gaps" before running any of those.
+
+---
+
+## Current state (2026-12-28): UR arms on cell6 and cell7
+
+Both Fairino FR5 arms have been replaced by UR7e arms, and the FR5 motions
+the full cycle used have UR counterparts
+([#76](https://github.com/coport-uni/InnoCORESDL_Sungwoo/issues/76)):
+
+| Cell | Job | FR5 Lua program | UR program (`/programs/InnoCORE/`) | Run time |
+|---|---|---|---|---|
+| cell6 | vial onto the balance | `Task1_original` | `synthsis.urp` | 10.8-13.9 s |
+| cell7 | vial to the analysis holder | `pick_and_place_vial` | `analysis_move_vial.urp` | 21 s |
+| cell7 | head onto the vial | `pick_and_place_head` | `VialHeadHomePick2.urp` | 17 s |
+| cell7 | sensor to the hotplate (camera) | `1203zensor` | `DemoZensorPlace3.urp` | 24 s |
+| cell7 | sensor wash | `1203ZensorWash` / `1203ZensorWashFast` | `DemoZensorWash.urp` | 47 s |
+| cell7 | head back | `init_head` | `VialHeadHomePlace2.urp` | 17 s |
+
+The UR wash is one dip in KOH and one in water. The long FR5 wash (177 s)
+was not ported.
+
+| Scenario | What it does | Last bench run (2026-12-28) |
+|---|---|---|
+| `scenarios/init_1228.yaml` | home cell1-5; run it first | completed, 30/30 steps |
+| `scenarios/full_cycle_1228.yaml` | full cycle, cell1-3 dispense | completed, 105/105 steps, 6 min |
+| `scenarios/shortcut_cycle_1228.yaml` | full cycle, only cell1 dispenses | completed, 72/72 steps, 5 min |
+| `scenarios/shortcut_analysis_1228.yaml` | analysis stage only | completed, 34/34 steps, **but cell5's Z did not move** ([#92](https://github.com/coport-uni/InnoCORESDL_Sungwoo/issues/92)); not re-run on its own |
+
+Start the arm servers with the `_ur` configs and put both pendants in
+Remote first. After a Local to Remote change, restart the arm server.
+
+**Watch every run.** `completed` means the program ended, not that it
+picked anything up:
+
+- No program checks its grip, and if the camera finds no sensor the
+  program stops itself while the scenario goes on (#88).
+- cell5 can answer 200 for a Z move that did not happen (#92). The real
+  386 mm descent takes about 8 s.
+
+The controllers' programs are backed up in `scenarios/URRobot/`, and the
+FR5 programs and teaching points in `scenarios/FRRobot/`. Older scenarios
+are in `scenarios/_old/`; those that move an arm need the FR5.
 
 ---
 
@@ -126,7 +168,7 @@ HTTP 409 for pump requests.
 
 ### What each cell contains
 
-A **cell** is one server owning one group of devices. Three shapes exist
+A **cell** is one server owning one group of devices. Four shapes exist
 (`cell/` has one Python class per shape); cells sharing a shape differ
 only by config.
 
@@ -137,8 +179,8 @@ only by config.
 | **cell3** (Cell C) | NUC2 · 17058 | pump + gantry (`PumpGantryCell`) | identical clone of Cell A | built, no bench run |
 | **cell4** | NUC1 · 17060 | balance + linear (`BalanceLinearCell`) | MINAS A6 linear rail (`LinearMotorController`, RS-485) · the Phase's **single** Entris-II balance (`entris_ii`, Sartorius CDC) that shuttles under cell1–3 to weigh each dispense | ✅ **bench-verified** |
 | **cell5** (Cell 5) | NUC2 · 17062 | pump + Z + thermal (`PumpZThermalCell`) | syringe pump (*not fitted yet* — optional `[pump]` table) · **one** MKS SERVO57D as a standalone Z axis (`mks_motor`, FTDI `NTB3EP5R`) · IKA RCT digital hotplate (`HotplateController`, STM32 VCP, direct USB port) · IR lamp on a Tapo P110M plug (`SmartPlugController`, LAN `192.168.0.237`) | ⚠ **Z + hotplate + lamp bench-verified; cell incomplete — no pump** |
-| **cell6** | 17064 | arm (`ArmCell`) | Fairino FR5 6-axis arm, **synthesis stage**, controller at `192.168.0.58` (XMLRPC :20003). Motion is a `.lua` **job program the controller already holds**: `Mode(0)` → `ProgramLoad` → `ProgramRun`, and the firmware plans and interpolates | ✅ **bench-verified** — `Test1.lua`, 23.786 s, `last_line` 18 |
-| **cell7** | 17066 | arm (`ArmCell`) | identical clone of cell6, **analysis stage**, controller at `192.168.0.59` | ✅ **bench-verified** — `Cell7Test1.lua`, 25.293 s, `last_line` 13 |
+| **cell6** | NUC1 · 17064 | UR arm (`UrArmCell`) | UR7e, **synthesis stage**, controller at `192.168.0.143` (PolyScope 5.26.4). Runs a `.urp` program **stored on the controller**, picked from an allow-list | ✅ **bench-verified** — in `full_cycle_1228.yaml`, 2026-12-28 |
+| **cell7** | NUC1 · 17066 | UR arm (`UrArmCell`) | UR7e, **analysis stage**, controller at `192.168.0.144` (PolyScope 5.26.4). Runs a `.urp` program **stored on the controller**, picked from an allow-list; Robotiq Hand-E + wrist camera | ✅ **bench-verified** — five programs in `full_cycle_1228.yaml`, 2026-12-28 |
 
 Special properties per cell worth remembering:
 
@@ -148,7 +190,8 @@ Special properties per cell worth remembering:
   currently a no-op (GAP-1).
 - **cell6/cell7**: the only cells with **no serial device** — the arm is
   reached over the LAN. Their action set is not a pose interface: a
-  request names a `.lua` job program the controller already holds, and
+  request names a program the controller already holds (`.urp` on the
+  UR arms, `.lua` on the FR5 arms they replaced), and
   the *controller* executes it. `/v1/arm/program` is the one route the
   server does **not** hold its command lock across, so `/v1/stop` still
   answers while a program runs.
@@ -161,8 +204,8 @@ Special properties per cell worth remembering:
   controller returned to idle unfaulted and the encoder answered. Judge
   `joints_deg` yourself if the end pose matters.
 
-  The **hardware e-stop button is the stop that counts**: on cell6 the
-  SDK's own safety-stop check reads a state stream that controller does
+  The **hardware e-stop button is the stop that counts**. On the FR5
+  cell6 the SDK's own safety-stop check reads a state stream that controller does
   not serve, so it can never see one (LearnedPatterns #40). Do not put
   cell6 and cell7 in the same scenario `parallel` block until their
   reach overlap has been measured (GAP-8).
@@ -416,7 +459,7 @@ deleted; `main` is the only line of work.
 | **cell2 / cell3 pumps** | pump support in the NUC2 launcher; each cell refuses a pump whose `?202` serial is not its own (cell2 = 50487, cell3 = 30308) | commits `870a279`, `ef68eec`, `56d7c9f`; `demo_pump2_cycle.yaml` / `demo_pump3_cycle.yaml` (21 / 22 cycles after the 2026-09 retune) |
 | **cell6 / cell7 arms** (FR5) | `ArmCell` with `arm/enable`, `arm/jog_joint`, `arm/program`; replay + jog bench-verified 2026-08-11; the `.lua` **program path is NOT bench-verified** ([#31](https://github.com/coport-uni/InnoCORESDL_Sungwoo/issues/31)) | `claude_test/smoke_arm_*.md`, `claude_test/probe_arm_lua_*.md`, `docs/SPEC_ARM_LUA_PROGRAM.md` |
 | **Taught positions** | rail station + gantry X/Z for the vials under cell1/2/3, re-taught 2026-09-13 and 2026-09-15 (cell3 Z interference fixed) | `claude_test/taught_positions_shinyeong.md` |
-| **Synthesis chain scenarios** | the multi-cell sequences (rail → gantry → pump, with and without the arm) live under `scenarios/shinyeong_test/`; `test_synthesis_noarm` and `test_synthesis_to_analysis` are **dry-run only** | `scenarios/shinyeong_test/` |
+| **Synthesis chain scenarios** | the multi-cell sequences (rail → gantry → pump, with and without the arm) lived under `scenarios/shinyeong_test/` (what remains is in `scenarios/_old/shinyeong_test/`); `test_synthesis_noarm` and `test_synthesis_to_analysis` are **dry-run only** | `scenarios/_old/shinyeong_test/` |
 | **cell4 one-step move** | alternative launcher that runs a whole station move as one PID step instead of stopping every ~250 mm; **NOT bench-verified** | `claude_test/test_cell4_server_shinyeong.py` |
 | **Gravimetric CV check** | designed, not run: tare once, N dispenses onto the balance, statistics from `run.jsonl` | ToDo.md "NEXT: gravimetric check" |
 | Tests | `pytest claude_test`: **162 passed**; `ruff check` clean (2026-09-17) | PR #34 `## Testing` |
@@ -534,7 +577,7 @@ overrides the file's `params:` block.
 # by path (relative to the orchestrator's working directory)
 curl -s -X POST $ORCH/v1/scenarios/validate \
   -H 'Content-Type: application/json' \
-  -d '{"scenario_path": "scenarios/demo_linear_move.yaml"}'
+  -d '{"scenario_path": "scenarios/_old/demo_linear_move.yaml"}'
 # -> {"ok": true, "scenario": "demo_linear_move", "issues": []}
 # -> a cell that is not up: {"ok": false, "issues": [{"code": "cell_unreachable", ...}]}
 
@@ -556,7 +599,7 @@ the operator confirms.
 ```bash
 RUN=$(curl -s -X POST $ORCH/v1/runs \
   -H 'Content-Type: application/json' \
-  -d '{"scenario_path": "scenarios/demo_linear_move.yaml"}' \
+  -d '{"scenario_path": "scenarios/_old/demo_linear_move.yaml"}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
 echo $RUN                                   # e.g. 20260917T081200Z-demo_linear_move
 
@@ -565,7 +608,7 @@ curl -s -X POST $ORCH/v1/runs -H 'Content-Type: application/json' \
   -d "$(python3 -c '
 import json, pathlib
 print(json.dumps({
-    "scenario_yaml": pathlib.Path("scenarios/demo_linear_move.yaml").read_text(),
+    "scenario_yaml": pathlib.Path("scenarios/_old/demo_linear_move.yaml").read_text(),
     "step_mode": True,
 }))')"
 
@@ -626,7 +669,7 @@ commands — the sort of thing rung 4 of the gantry ladder was.
 ```bash
 C1=http://192.168.0.126:17054     # cell1: pump + XZ gantry
 C5=http://192.168.0.120:17062     # cell5: Z + hotplate + lamp
-C6=http://192.168.0.120:17064     # cell6: FR5 arm
+C6=http://192.168.0.126:17064     # cell6: UR arm
 
 curl -s -X POST $C4/v1/balance/tare
 curl -s -X POST $C4/v1/linear/home
@@ -708,7 +751,7 @@ import httpx
 
 orch = httpx.Client(base_url="http://192.168.0.126:17100/v1", timeout=10)
 print([c["name"] for c in orch.get("/cells").json()["cells"] if c["reachable"]])
-run = orch.post("/runs", json={"scenario_path": "scenarios/demo_linear_move.yaml"}).json()
+run = orch.post("/runs", json={"scenario_path": "scenarios/_old/demo_linear_move.yaml"}).json()
 orch.post(f"/runs/{run['run_id']}/resume")          # operator confirmation
 print(orch.get(f"/runs/{run['run_id']}").json()["state"])
 ```
@@ -849,8 +892,8 @@ needed — the shape comes from the config's device tables.
 ```bash
 conda activate sdl
 cd ~/workspace/InnoCOREServer/InnoCORESDL_Sungwoo
-python -m server --config server/nuc2/cell6.toml    # :17064  FR5 arm, synthesis
-python -m server --config server/nuc1/cell7.toml    # :17066  FR5 arm, analysis
+python -m server --config server/nuc2/cell6_ur.toml # :17064  UR arm, synthesis
+python -m server --config server/nuc1/cell7_ur.toml # :17066  UR arm, analysis
 ```
 
 A cell whose real `.toml` does not exist yet needs
@@ -908,10 +951,10 @@ pattern also matches the shell you typed it in.
 
 | Path | What |
 |---|---|
-| [`cell/`](cell/) | the cell layer: [`cell_protocol.py`](cell/cell_protocol.py) (interface + `CellError` hierarchy), [`pump_gantry_cell.py`](cell/pump_gantry_cell.py), [`balance_linear_cell.py`](cell/balance_linear_cell.py), [`pump_z_thermal_cell.py`](cell/pump_z_thermal_cell.py) |
+| [`cell/`](cell/) | the cell layer: [`cell_protocol.py`](cell/cell_protocol.py) (interface + `CellError` hierarchy), [`pump_gantry_cell.py`](cell/pump_gantry_cell.py), [`balance_linear_cell.py`](cell/balance_linear_cell.py), [`pump_z_thermal_cell.py`](cell/pump_z_thermal_cell.py), [`ur_arm_cell.py`](cell/ur_arm_cell.py) (cell6/cell7), [`arm_cell.py`](cell/arm_cell.py) (the retired FR5 arms) |
 | [`server/`](server/) | the L1 `/v1` server — `create_app` + routes + schemas + error mapping. `nuc1/`, `nuc2/` hold the per-NUC config examples |
 | [`orchestrator/`](orchestrator/) | the L2 orchestrator: registry, cell client, scenario loader + dry-run validator, run engine, runlog, `/v1` API, CLI |
-| [`scenarios/`](scenarios/) | scenario files — the bench-run cell1 gantry pair `demo_gantry_step.yaml` / `demo_gantry_stair.yaml`, the bench-verified cell4 pair `demo_linear_move.yaml` / `demo_weigh_at_position.yaml`, `demo_cell5_warmup.yaml`, and the bench-verified Cell 5 set: `demo_cell5_lamp_blink.yaml`, `demo_cell5_hotplate_30c.yaml`, `demo_cell5_z_cycles.yaml`, `demo_cell5_lamp_heat_40c.yaml`, `demo_cell5_final.yaml` |
+| [`scenarios/`](scenarios/) | scenario files: the current `*_1228.yaml` set, `fan.yaml` / `lamp.yaml`, and `tools/` (rail-only moves). `URRobot/` and `FRRobot/` hold controller backups; `_old/` holds the FR5-era and demo scenarios |
 | [`deploy/`](deploy/) | systemd template unit for the cells, Compose for the orchestrator, NUC setup guide |
 | [`claude_test/`](claude_test/) | tests + the two bench tools (`preflight.py`, `smoke_l1.py`) |
 | [`docs/`](docs/) | the L2 spec, the M0 audit, the bring-up runbook |
@@ -966,9 +1009,9 @@ Open questions that shape the next phase, all recorded as gaps:
 - **GAP-8** — the L2 lock is per cell, so two cells sharing one physical
   workspace can still collide inside a `parallel` block. This must be solved
   before a robot arm reaches into another cell's frame.
-- **Robots** — the two arms have no L1 cell yet. `ADDING_A_CELL.md` says they
-  fit the cell format as an `arm` action set of discrete named trajectories;
-  the blocker is that `external/FR5Controller` is not packaged.
+- **Arms** — grip checks and minimum run times are not in the UR programs or
+  scenarios yet, so a missed vial or sensor goes unnoticed
+  ([#88](https://github.com/coport-uni/InnoCORESDL_Sungwoo/issues/88)).
 
 Milestone detail is in
 [`docs/L2_ORCHESTRATOR_SPEC.md`](docs/L2_ORCHESTRATOR_SPEC.md) §11.

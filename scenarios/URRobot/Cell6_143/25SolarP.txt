@@ -1,0 +1,10 @@
+ Program
+   Variables Setup
+   Robot Program
+     Gripper Reset and Activate
+     Gripper Move45% (1)
+     MoveJ
+       JigSlotHome
+       JigSlot
+       Gripper Move55% (1)
+       JigSlotHome

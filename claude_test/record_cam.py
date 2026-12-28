@@ -40,7 +40,8 @@ pair of frames. The pass/fail thresholds for a moving arm (plan §5, C1 and
 C2) are still to be measured, not guessed.
 
 The camera account is read from the repo-root ``.env`` (``id=`` and
-``password=`` lines). It is never printed; the RTSP URL in every message
+``password=`` lines, inside its ``#CameraAccount`` block when the file
+has one). It is never printed; the RTSP URL in every message
 has the password masked. It does reach ffmpeg's argv, so it is visible
 to ``ps`` on this machine for as long as the recording runs.
 """
@@ -96,33 +97,52 @@ HASH_CHUNK = 65536
 BYTES_PER_MB = 1_000_000
 EXIT_OK = 0
 EXIT_FAILED = 1
+#: ``.env`` header line naming the camera account's block.
+CAMERA_SECTION = "CameraAccount"
 
 
 def read_account(path: Path) -> tuple[str, str]:
     """Read the camera account from a ``key=value`` file.
 
+    The file may hold more than one account under ``#`` header lines
+    (since 2026-12-28 it also has ``#RobotAccount`` with the same key
+    names). When a ``#CameraAccount`` header is present, only the keys
+    in its block count; the block ends at the next ``#`` header. A file
+    with no such header is read whole, as before.
+
     Args:
-        path: The ``.env`` file. Lines starting with ``#`` are ignored.
+        path: The ``.env`` file.
 
     Returns:
         ``(user, password)``.
 
     Raises:
-        SystemExit: The file or one of the two keys is missing.
+        SystemExit: The file or one of the two keys is missing or empty.
     """
-    values: dict[str, str] = {}
     if not path.is_file():
         sys.exit(f"camera account file not found: {path}")
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    lines = [raw.strip() for raw in path.read_text().splitlines()]
+    has_header = any(
+        line.lstrip("#").strip() == CAMERA_SECTION for line in lines
+    )
+    in_block = not has_header
+    values: dict[str, str] = {}
+    for line in lines:
+        if line.startswith("#"):
+            if has_header:
+                in_block = line.lstrip("#").strip() == CAMERA_SECTION
+            continue
+        if not in_block or "=" not in line:
             continue
         key, value = line.split("=", 1)
         values[key.strip()] = value.strip().strip("'\"")
     try:
-        return values["id"], values["password"]
+        account = (values["id"], values["password"])
     except KeyError as exc:
         sys.exit(f"{path} has no {exc.args[0]}= line")
+    if not all(account):
+        sys.exit(f"{path}: the camera account has an empty value")
+    return account
 
 
 def rtsp_url(host: str, stream: str, user: str, password: str) -> str:

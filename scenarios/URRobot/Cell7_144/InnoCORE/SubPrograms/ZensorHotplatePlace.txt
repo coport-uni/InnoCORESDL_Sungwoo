@@ -1,0 +1,9 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveL
+       ZensorHotplateH
+       ZensorHotplate
+       Gripper Open (2)
+       Wait: 1.0
+       ZensorHotplateH

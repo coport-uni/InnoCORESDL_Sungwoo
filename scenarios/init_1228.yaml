@@ -1,0 +1,237 @@
+# init_1228.yaml — 2026-12-28. Init for the current cells, with the UR arms
+# on cell6 and cell7. Based on
+# scenarios/_old/production/init_1014_nocell5.yaml (issue #83, under #76).
+#
+# Cells used: cell1-3 (gantries + pumps), cell4 (rail + balance), cell5
+# (Z home + pump initialize) and cell6/cell7 (UR arms, READ ONLY: they are
+# diagnosed, never moved).
+#
+# What changed from the FR5 file:
+#   - cell6/cell7 must answer as UR arms. The FR5 and UR servers share
+#     ports 17064/17066, so arm.kind tells which one is running. UR
+#     `ready` also requires the pendant to be in Remote.
+#   - Dropped the params that no step here read: FR5 Lua programs, vial
+#     stations, gantry poses, pump volumes and ports.
+#   - cell5 added on the operator's request (the original left it out).
+#     Its steps are those of shortcut_analysis_1228.yaml.
+#   - The gantry and rail steps and their values are unchanged.
+#
+# scenarios/tools/init_rail.yaml homes only cell1-4, with no arm checks. Use it
+# when the arm servers are down.
+#
+# THE ARM POSITION IS NOT CHECKED. `ready` says an arm can run, not that
+# it is out of the way. Before running, check by eye that both arms are
+# clear of the rail and the gantry heads.
+#
+# cell5 CAN REPORT A Z HOME THAT DID NOT HAPPEN (issue #91: with its USB
+# adapter gone it still answered 200, z_mm 0). Check by eye that its Z is up.
+#
+# Servers needed: cell1-5, cell6 on server/nuc2/cell6_ur.toml (17064) and
+# cell7 on server/nuc1/cell7_ur.toml (17066), both pendants in Remote.
+#
+# Run FIRST. Ends with every gantry and cell5's Z at 0, cell5's pump
+# initialized, and the rail at rail_home_mm.
+#   python -m orchestrator validate scenarios/init_1228.yaml
+#   python -m orchestrator run scenarios/init_1228.yaml --step-mode
+
+name: init
+description: "Init for the UR arms: pre-flight cell1-7, home the gantries and cell5 Z, cell5 pump init, rail to home"
+
+params:
+  # ── rail ──
+  rail_home_mm: 17.98   # 2026-09-30: +17.98 (rail re-zeroed at the stop; was 5.0)
+
+  # ── gantry ──
+  # The height below which a head counts as down. The cycle files retract
+  # to 3 mm, not 0, because the two Z limit switches of a pair are not at
+  # the same height (measured on cell3, 2026-08-13).
+  z_up_mm: 3.0
+
+  # ── tolerances ──
+  # The rail coasts 1.5-1.8 mm past a target at speed 25, so 2.0 mm is
+  # the floor here, not a loose choice (demo_weigh_at_position.yaml).
+  rail_tol_mm: 2.0
+  # The gantry's own arrival tolerance is 0.5 mm. Matching it means this
+  # assert catches a dropped move, not positioning noise.
+  gantry_tol_mm: 0.5
+
+  # ── cell5 ──
+  c5_z_tol_mm: 0.5
+  init_force: 2
+
+defaults:
+  on_fail: abort          # a motion step must never be retried blindly
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: nothing moves until every cell answers ─────────────
+  - id: diag_cell6
+    cell: cell6
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d6
+
+  - id: diag_cell7
+    cell: cell7
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d7
+
+  - id: diag_cell4
+    cell: cell4
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d4
+
+  - id: diag_cell1
+    cell: cell1
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d1
+
+  - id: diag_cell2
+    cell: cell2
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d2
+
+  - id: diag_cell3
+    cell: cell3
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d3
+
+  - id: diag_cell5
+    cell: cell5
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d5
+
+  # The string placeholder needs its own quotes (LearnedPatterns #63).
+  - id: verify_arm6_ready
+    assert: "'${d6.arm.kind}' == 'ur' and ${d6.arm.ok} == True and ${d6.arm.ready} == True and ${d6.program.running} == False"
+
+  - id: verify_arm7_ready
+    assert: "'${d7.arm.kind}' == 'ur' and ${d7.arm.ok} == True and ${d7.arm.ready} == True and ${d7.program.running} == False"
+
+  - id: verify_rail_and_balance
+    assert: "${d4.stage.ok} == True and ${d4.balance.ok} == True"
+
+  # The dispense steps of the cycle files command all three pumps. A
+  # missing pump would otherwise surface as a 409 halfway through a cycle.
+  - id: verify_cell1_has_pump
+    assert: "${d1.pump.present} == True and ${d1.stage.ok} == True"
+
+  - id: verify_cell23_gantries
+    assert: "${d2.stage.ok} == True and ${d3.stage.ok} == True and ${d2.pump.present} == True and ${d3.pump.present} == True"
+
+  - id: verify_cell5
+    assert: "${d5.pump.ok} == True and ${d5.stage.ok} == True and ${d5.ok_to_initialize} == True"
+
+  # ── Initialize: home every gantry before anything else moves ────────
+  # Do not trust an inherited origin (2026-08-27: cell1/cell2 X had zeroed
+  # on the far end-stop). Homing raises Z first, then traverses X. A
+  # gantry that cannot find its switch has no coordinate frame, so abort.
+  - id: init_home_cell1
+    cell: cell1
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h1
+
+  - id: verify_init_cell1
+    assert: "${h1.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h1.x_mm} >= 0 and ${h1.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: init_home_cell2
+    cell: cell2
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h2
+
+  - id: verify_init_cell2
+    assert: "${h2.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h2.x_mm} >= 0 and ${h2.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: init_home_cell3
+    cell: cell3
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h3
+
+  - id: verify_init_cell3
+    assert: "${h3.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h3.x_mm} >= 0 and ${h3.z_mm} <= ${params.gantry_tol_mm}"
+
+  # cell5: raise Z to its home switch, then initialize the pump there.
+  - id: init_home_cell5
+    cell: cell5
+    action: zstage/home
+    timeout_s: 180.0
+    save_as: h5
+
+  - id: verify_init_cell5
+    assert: "${h5.z_mm} <= ${params.c5_z_tol_mm}"
+
+  - id: cell5_pump_init
+    cell: cell5
+    action: pump/initialize
+    body:
+      force: ${params.init_force}
+    timeout_s: 60.0
+    save_as: p5init
+
+  - id: verify_pump5_initialised
+    assert: "${p5init.plunger_uL} == 0"
+
+  # EVERY HEAD MUST BE UP BEFORE THE RAIL MOVES AT ALL, both motors of
+  # each pair (an average hides one racked Z). Fresh post-home diagnose
+  # (2026-11-05, issue #54). Positive Z is downward, so upper bound only.
+  - id: post_home_diag_cell1
+    cell: cell1
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: p1
+
+  - id: post_home_diag_cell2
+    cell: cell2
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: p2
+
+  - id: post_home_diag_cell3
+    cell: cell3
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: p3
+
+  - id: verify_all_gantries_up
+    assert: "${p1.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p1.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p2.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p2.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p3.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p3.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm}"
+
+  # ── Rail to home ───────────────────────────────────────────────────
+  # linear/move, not linear/home: the server's own home_mm is still 5.0.
+  - id: rail_home
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_home_mm}"
+    timeout_s: 180.0
+    save_as: railed
+
+  - id: verify_railed
+    assert: "${railed.y_mm} - ${params.rail_home_mm} <= ${params.rail_tol_mm} and ${params.rail_home_mm} - ${railed.y_mm} <= ${params.rail_tol_mm}"
+
+  - id: rail_park_home
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_home_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2

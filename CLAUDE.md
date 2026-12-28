@@ -22,6 +22,11 @@ cell shapes live here (the SDLClaude reference implementations):
   table, `fan` action set, issue #39), is switched off by `stop()` too
   but is *not* a hazard prefix in the orchestrator.
 
+- **UR arm cell** (cell6, cell7): a UR7e running `.urp` programs stored on
+  its controller (`cell/ur_arm_cell.py`, configs `cell6_ur.toml` /
+  `cell7_ur.toml`). It replaced the FR5 `ArmCell`, whose configs and code
+  stay for reference and share the same ports.
+
 **Drivers as submodules.** Every hardware driver is its own upstream repo,
 tracked as a **git submodule** under `external/`. The four the cells use
 are installable packages (plus `URRobotController`), wired into `requirements.txt` as editable
@@ -33,7 +38,7 @@ installs, so the import name is the *package* name, not the repo name:
 | `PrecisionScaleController` | `entris_ii` | balance |
 | `ESP32S3BOX3MotorController` | `mks_motor` | XZ gantry |
 | `LinearMotorController` | `LinearMotorController` | MINAS A6 linear rail |
-| `URRobotController` | `URRobotController` | UR7e arm (cell7; replacing the FR5) |
+| `URRobotController` | `URRobotController` | UR7e arms (cell6, cell7; replaced the FR5) |
 
 Also present: `HotplateController` and `SmartPlugController` (imported by
 path as `external.<Repo>.<module>`), `FR5Controller` (robot arm, not
@@ -120,7 +125,7 @@ scenario files across the cells of both NUCs. Its design document is
 | `cell/pump_z_thermal_cell.py` | `PumpZThermalCell` — Cell 5 (cell5): pump + single Z (`mks_motor`) + hotplate (`external/HotplateController`) + IR lamp on a Tapo plug (`external/SmartPlugController`). Optional fan on a second Tapo plug (`[fan]` table). Shape auto-detected from the `[zstage]`/`[hotplate]`/`[lamp]`/`[fan]` tables. |
 | `server/` | FastAPI **L1 `/v1` server** — thin HTTP bridge over the cell (mirrors `sy01b-server`). `server/nuc1/`, `server/nuc2/` hold the per-NUC cell config examples. |
 | `orchestrator/` | the **L2 orchestrator** (package): registry, cell client, scenario loader + dry-run validator, run engine, runlog, `/v1` API, CLI. |
-| `scenarios/` | scenario YAML files. `demo_linear_move.yaml` is the first real-hardware demo (spec §8.3). |
+| `scenarios/` | scenario YAML files. The current set is `init_1228`, `full_cycle_1228`, `shortcut_cycle_1228` and `shortcut_analysis_1228`; `tools/` has rail-only moves. `URRobot/` and `FRRobot/` are controller backups, and `_old/` holds FR5-era and demo files, including `demo_linear_move.yaml`, the first real-hardware demo (spec §8.3). |
 | `deploy/` | `systemd/cell@.service` (one template unit for every cell on both NUCs), the orchestrator's Docker Compose + image, and `deploy/README.md` (NUC setup, first-run procedure). |
 | `docs/` | `L2_ORCHESTRATOR_SPEC.md` (the L2 design) and `L1_AUDIT.md` (the M0 audit + the bench smoke-test checklist). |
 | `external/` | All hardware driver repos as git **submodules** — see the Overview table above and `external/SUBMODULES.md`. Also holds `CommonClaude` (conventions). |
@@ -149,8 +154,8 @@ scenario files across the cells of both NUCs. Its design document is
 |---|---|
 | Run a cell server | `cp server/nuc1/cell1.toml.example server/nuc1/cell1.toml` then `python -m server --config server/nuc1/cell1.toml` |
 | Run the orchestrator | `cp orchestrator/config.toml.example orchestrator/config.toml` then `python -m orchestrator serve` |
-| Dry-run a scenario | `python -m orchestrator validate scenarios/demo_linear_move.yaml` |
-| Run a scenario, operator-gated | `python -m orchestrator run scenarios/demo_linear_move.yaml --step-mode` |
+| Dry-run a scenario | `python -m orchestrator validate scenarios/_old/demo_linear_move.yaml` |
+| Run a scenario, operator-gated | `python -m orchestrator run scenarios/_old/demo_linear_move.yaml --step-mode` |
 | L1 smoke test (bench) | `python claude_test/smoke_l1.py --base-url http://127.0.0.1:17060 --suite linear` |
 | Orchestrator tests | `pytest claude_test` (no hardware; httpx `MockTransport`) |
 | Lint | `ruff check cell/ server/ orchestrator/ claude_test/` |

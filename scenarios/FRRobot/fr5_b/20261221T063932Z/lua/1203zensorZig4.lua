@@ -1,0 +1,17 @@
+AccSmoothStart()
+ActGripper(1,1)
+PTP(init,100,0,0)
+Lin(ZensorInputZig4,100,500,0,1,0,0,45,0,0,0,0,100,200)
+PTP(ZensorInputZig4,100,0,0)
+MoveGripper(1,0,50,100,29999,0,0,0,0,0)
+WaitMs(1500)
+Lin(CurrentPos,100,0,0,1,0,0,150,0,0,0,1,0,100,200)
+-- Sungwoo editied part: using more robust method
+-- Also with NamingConvention
+Lin(1203ZensorHotPlateMid,100,500,0,1,0,0,45,0,0,0,1,0,100,200)
+Lin(1203ZensorHotPlateMid,100,500,0,1,3,3,0,0,0,0,1,0,100,200)
+PTP(1203ZensorHotPlateMid,50,500,0)
+MoveGripper(1,100,50,50,29999,0,0,0,0,0)
+Lin(1203ZensorHotPlateMid,50,0,0,1,0,0,45,0,0,0,0,100,200)
+PTP(init,100,0,0)
+AccSmoothEnd()

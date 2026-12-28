@@ -276,6 +276,8 @@ def main() -> int:
     )
     parser.add_argument("--log", type=Path, help="write a markdown record")
     args = parser.parse_args()
+    # relative_to(REPO_ROOT) below needs an absolute path.
+    args.backup = args.backup.resolve()
     log = Log()
 
     wps = waypoints(args.backup)

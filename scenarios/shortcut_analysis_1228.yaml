@@ -1,0 +1,274 @@
+# shortcut_analysis_1228.yaml — 2026-12-28. The analysis stage with the UR
+# arm on cell7. Based on scenarios/_old/opening_ceremony/shortcut_analysis.yaml
+# (issue #88, under #76). Starts with the vial already in the analysis holder.
+#
+# Steps, in order:
+#   pre-flight: diagnose cell7 + cell5 (read-only) and assert both ready;
+#   cell5 Z home + pump init; cell7 arm/enable;
+#   head onto the vial -> sensor zig to hotplate -> cell5 Z down + 50 uL +
+#   Z home -> lamp 10 s -> sensor wash -> fan 10 s -> head back.
+#
+# Only cell7 and cell5 are called. The rail, the balance and the three
+# gantries are NOT touched and NOT checked.
+#
+# What changed from the FR5 file:
+#   FR5 Lua program            UR program (/programs/InnoCORE/)
+#   pick_and_place_head.lua -> VialHeadHomePick2.urp
+#   1203zensor.lua          -> DemoZensorPlace3.urp
+#   1203ZensorWashFast.lua  -> DemoZensorWash.urp
+#   init_head.lua           -> VialHeadHomePlace2.urp
+#   - cell7 must answer as a UR arm (the FR5 server shares port 17066).
+#   - No last_line checks: a UR program reports no line number.
+#   - Dropped the params that no step here read. The cell5 steps and
+#     their values are unchanged.
+#
+# TWO CHECKS ARE MISSING (operator's decision 2026-12-28, see ToDo.md).
+# WATCH THE ARM ON EVERY RUN:
+#   - No minimum run time. If the camera finds no sensor, DemoZensorPlace3
+#     halts itself and the cell still reports `completed`, so THIS FILE
+#     GOES ON to the cell5 dispense and the lamp.
+#   - No grip check in the .urp files. A missed sensor is not noticed.
+#
+# Before the first run, check by eye that the arm at its Safe Home is
+# clear of cell5's Z descent.
+#
+# Servers needed: cell7 on server/nuc1/cell7_ur.toml (17066), pendant in
+# Remote, and cell5 (17062).
+#   python -m orchestrator validate scenarios/shortcut_analysis_1228.yaml
+#   python -m orchestrator run scenarios/shortcut_analysis_1228.yaml --step-mode
+
+name: shortcut_analysis
+description: "Analysis stage with the UR arm (cell7) and cell5: head on, sensor to hotplate, 50 uL, lamp, wash, fan, head back"
+
+params:
+  # ── cell7 UR programs, in run order ──
+  # Each must be in allowed_programs of server/nuc1/cell7_ur.toml.
+  analysis_program_head: "VialHeadHomePick2.urp"        # head onto the vial
+  analysis_program_zensor: "DemoZensorPlace3.urp"       # sensor: zig -> hotplate
+  analysis_program_wash: "DemoZensorWash.urp"           # hotplate -> KOH -> water -> zig
+  analysis_program_init_head: "VialHeadHomePlace2.urp"  # head back to its home
+
+  # ── cell5 (analysis pump + ball-screw Z) ──
+  # Z frame: 0 at the upper (home) switch, +mm down; lower end-stop ~422.6.
+  c5_z_dispense_mm: 386.0   # 2026-12-03: re-taught by eye by the operator
+  c5_z_tol_mm: 0.5
+  c5_volume_uL: 50.0   # one cycle holds at most 125 uL (the syringe)
+  c5_soak_s: 10.0
+  c5_dry_s: 10.0
+  # The 90-degree valve pair, not 1 and 3 (LearnedPatterns #1).
+  source_port: 1
+  dispense_port: 2
+  init_force: 2
+  speed_pct: 10
+  accel_pct: 0
+
+defaults:
+  on_fail: abort          # a motion step must never be retried blindly
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: only the two cells this run uses ────────────────────
+  # Nothing moves until cell5's Z home below.
+
+  - id: diag_cell7
+    cell: cell7
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d7
+
+  - id: diag_cell5
+    cell: cell5
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d5
+
+  - id: verify_arm7_ready
+    assert: "'${d7.arm.kind}' == 'ur' and ${d7.arm.ok} == True and ${d7.arm.ready} == True and ${d7.program.running} == False"
+
+  - id: verify_cell5
+    assert: "${d5.pump.ok} == True and ${d5.stage.ok} == True and ${d5.ok_to_initialize} == True"
+
+  - id: init_home_cell5
+    cell: cell5
+    action: zstage/home
+    timeout_s: 180.0
+    save_as: h5
+
+  - id: verify_init_cell5
+    assert: "${h5.z_mm} <= ${params.c5_z_tol_mm}"
+
+  - id: cell5_pump_init
+    cell: cell5
+    action: pump/initialize
+    body:
+      force: ${params.init_force}
+    timeout_s: 60.0
+    save_as: p5init
+
+  - id: verify_pump5_initialised
+    assert: "${p5init.plunger_uL} == 0"
+
+  - id: arm7_enable
+    cell: cell7
+    action: arm/enable
+    save_as: en7
+
+  - id: verify_arm7_enabled
+    assert: "${en7.fault_cleared} == True"
+
+  - id: arm7_pick_and_place_head
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_head}"
+    timeout_s: 1080.0
+    save_as: prog7h
+
+  - id: verify_arm7_head
+    assert: "${prog7h.completed} == True"
+
+  # ── Sensor read, then wash ──────────────────────────────────────────
+  # Same arm, straight after the head is placed. Sequential like the rest
+  # of this file: cell6 and cell7 never share a parallel block until the
+  # reach overlap is measured (cell7.toml, GAP-8).
+  - id: arm7_zensor
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_zensor}"
+    timeout_s: 1080.0
+    save_as: prog7z
+
+  - id: verify_arm7_zensor
+    assert: "${prog7z.completed} == True"
+
+  # cell5: the analysis pump dispenses into the vial while it sits in the
+  # analysis holder (after the sensor place, before the wash — operator's order,
+  # 2026-10-12). Z goes from its upper home to the taught point in one move,
+  # the pump runs one cycle, Z homes again before the arm comes back.
+  - id: cell5_z_dispense
+    cell: cell5
+    action: zstage/move
+    body:
+      z_mm: ${params.c5_z_dispense_mm}
+      speed_pct: ${params.speed_pct}
+      accel_pct: ${params.accel_pct}
+    timeout_s: 120.0
+    save_as: c5z
+
+  - id: verify_cell5_at_dispense
+    assert: "${c5z.z_mm} - ${params.c5_z_dispense_mm} <= ${params.c5_z_tol_mm} and ${params.c5_z_dispense_mm} - ${c5z.z_mm} <= ${params.c5_z_tol_mm}"
+
+  - id: cell5_dispense
+    cell: cell5
+    action: pump/cycle
+    body:
+      cycles: 1
+      volume_uL: ${params.c5_volume_uL}
+      source_port: ${params.source_port}
+      dispense_port: ${params.dispense_port}
+    timeout_s: 60.0
+    save_as: disp5
+
+  - id: verify_dispensed5
+    assert: "${disp5.cycles_done} == 1"
+
+  - id: cell5_z_home
+    cell: cell5
+    action: zstage/home
+    timeout_s: 180.0
+    save_as: c5home
+
+  - id: verify_cell5_home
+    assert: "${c5home.z_mm} <= ${params.c5_z_tol_mm}"
+
+  # 2026-10-14: the IR lamp (plug 1) is on for the soak hold and off again
+  # before the wash. lamp/ is a hazard prefix: the orchestrator waits for the
+  # operator's confirmation before the first lamp/switch of a run.
+  - id: cell5_lamp_on
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: true
+    timeout_s: 30.0
+    save_as: lamp_on
+
+  - id: verify_lamp_on
+    assert: "${lamp_on.is_on} == True"
+
+  # 2026-10-14: hold with the dispensed liquid in the vial before the wash.
+  # No cell is called; Z is already home and the arm is idle at its rest pose.
+  - id: cell5_soak
+    wait_s: ${params.c5_soak_s}
+
+  # 2026-10-14: retry — a dropped plug call here would
+  # leave the lamp on for the rest of the run.
+  - id: cell5_lamp_off
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: false
+    timeout_s: 30.0
+    on_fail: retry
+    retries: 2
+    save_as: lamp_off
+
+  - id: verify_lamp_off
+    assert: "${lamp_off.is_on} == False"
+
+  - id: arm7_zensor_wash
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_wash}"
+    timeout_s: 1080.0
+    save_as: prog7w
+
+  - id: verify_arm7_wash
+    assert: "${prog7w.completed} == True"
+
+  # The closing move of the analysis arm.
+  - id: cell5_fan_on
+    cell: cell5
+    action: fan/switch
+    body:
+      enabled: true
+    timeout_s: 30.0
+    save_as: fan_on
+
+  - id: verify_fan_on
+    assert: "${fan_on.is_on} == True"
+
+  # 2026-12-02: drying hold with the fan on, 5 s. Nothing heats now. No cell is called; the arm is
+  # idle at its Safe Home after the wash.
+  - id: cell5_dry
+    wait_s: ${params.c5_dry_s}
+
+  # 2026-10-14: fan off right after the drying hold (operator's request). It
+  # used to run on until after the shutdown block; the fan's on-time is now
+  # exactly c5_dry_s. Retry, as the lamp switch-off above.
+  - id: cell5_fan_off
+    cell: cell5
+    action: fan/switch
+    body:
+      enabled: false
+    timeout_s: 30.0
+    on_fail: retry
+    retries: 2
+    save_as: fan_off
+
+  - id: verify_fan_off
+    assert: "${fan_off.is_on} == False"
+
+  - id: arm7_init_head
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_init_head}"
+    timeout_s: 1080.0
+    save_as: prog7i
+
+  - id: verify_arm7_init_head
+    assert: "${prog7i.completed} == True"

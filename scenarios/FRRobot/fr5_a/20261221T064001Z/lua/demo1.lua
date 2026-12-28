@@ -1,0 +1,6 @@
+AccSmoothStart()
+PTP(initial point,100,0,0)
+AccSmoothEnd()
+AccSmoothStart()
+PTP(aim,80,0,0)
+AccSmoothEnd()

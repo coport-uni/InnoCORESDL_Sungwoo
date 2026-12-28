@@ -1,0 +1,32 @@
+# cell6 — UR robot arm, SYNTHESIS stage, replacing the FR5 (issue #76).
+#
+#     python -m server --config server/nuc2/cell6_ur.toml
+#
+# The [ur_arm] table selects cell/ur_arm_cell.py. Same port as the FR5
+# cell6 config (server/nuc2/cell6.toml), so the orchestrator registry
+# does not change -- and so only ONE of the two can run at a time.
+#
+# Controller read 2026-12-28: PolyScope 5.25.2, serial 20265701900.
+# cell6 and cell7 must never share an ip_address.
+#
+# SAFETY: every arm/program is motion. Operator at the bench with the
+# pendant e-stop; pendant in Remote Control.
+
+[server]
+port = 17064
+host = "0.0.0.0"
+log_level = "info"
+
+[ur_arm]
+robot_id = "ur_cell6"
+ip_address = "192.168.0.143"
+program_dir = "/programs/InnoCORE"
+# Only reviewed programs. Test1.urp: taught on cell6, WP1 -> WP2 -> WP3
+# at 0.25 m/s, ends on Waypoint_3, ~1.8 s of motion; set to run once on
+# 2026-12-28 (it was "Loop forever", LearnedPatterns #61). Backup:
+# scenarios/URRobot/Cell6_143/. cell7's Test1 is a different program.
+# synthsis.urp: vial onto the balance, 14.5 s, for
+# scenarios/shortcut_cycle_1228.yaml (2026-12-28, on the operator's request).
+allowed_programs = ["Test1.urp", "synthsis.urp"]
+max_program_s = 60.0
+program_poll_s = 0.1

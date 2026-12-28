@@ -1,0 +1,854 @@
+# full_cycle_1228.yaml — 2026-12-28. One full cycle with the UR arms on
+# cell6 and cell7 and all three dispensing gantries. Based on
+# scenarios/_old/opening_ceremony/full_cycle.yaml (issue #94, under #76).
+#
+# Steps, in order:
+#   pre-flight: diagnose cell1-7 and assert all ready;
+#   home the gantries (cell1-3), cell5 Z and the rail; cell5 pump init;
+#   cell6 puts the vial on the balance -> rail to cell1, cell2, cell3 in
+#   turn, 12 uL at each -> rail to its end -> cell7 moves the vial to the
+#   analysis holder; then the same steps as shortcut_analysis_1228.yaml.
+#
+# The difference from shortcut_cycle_1228.yaml: cell2 and cell3 dispense
+# too, and cell3 goes back to X 0 before cell7 works beside it.
+#
+# What changed from the FR5 file:
+#   cell   FR5 Lua program            UR program (/programs/InnoCORE/)
+#   cell6  Task1_original.lua      -> synthsis.urp (spelled so on the robot)
+#   cell7  pick_and_place_vial.lua -> analysis_move_vial.urp
+#   cell7  pick_and_place_head.lua -> VialHeadHomePick2.urp
+#   cell7  1203zensor.lua          -> DemoZensorPlace3.urp
+#   cell7  1203ZensorWash.lua      -> DemoZensorWash.urp
+#   cell7  init_head.lua           -> VialHeadHomePlace2.urp
+#   - THE WASH IS SHORTER. The FR5 file ran the long wash (177 s, several
+#     dips in water). The UR has one wash program: one dip in KOH and one in
+#     water, 47.5 s. All *_1228 files use it (operator, 2026-12-28).
+#   - Both arms must answer as UR arms (the FR5 servers share the ports).
+#   - No last_line checks: a UR program reports no line number.
+#   - Dropped the params that no step here read. The gantry, rail, pump and
+#     cell5 steps and their values are unchanged.
+#
+# CHECKS THAT ARE MISSING. WATCH EVERY RUN:
+#   - No minimum run time (operator's decision 2026-12-28, see ToDo.md). If
+#     the camera finds no sensor, DemoZensorPlace3 halts itself, the cell
+#     still reports `completed`, and THIS FILE GOES ON.
+#   - No grip check in any .urp file. A dropped vial or sensor is not noticed.
+#   - cell5 can report a Z move that did not happen (issue #91). The real
+#     386 mm descent takes about 8 s.
+#   - analysis_move_vial.urp does not open the gripper before its pick. The
+#     cell7 programs all end with it open; check that before the first run.
+#
+# The rail cannot be stopped from software (docs/L1_AUDIT.md GAP-1). Hold
+# the physical e-stop for the whole run.
+#
+# ENDS with the rail at rail_end_mm and the vial still in the analysis
+# holder. Run init_1228.yaml next, before any other scenario that moves
+# the rail.
+#
+# Servers needed: cell1-5, cell6 on server/nuc2/cell6_ur.toml (17064) and
+# cell7 on server/nuc1/cell7_ur.toml (17066), both pendants in Remote.
+#   python -m orchestrator validate scenarios/full_cycle_1228.yaml
+#   python -m orchestrator run scenarios/full_cycle_1228.yaml --step-mode
+
+name: full_cycle
+description: "Full cycle with the UR arms: vial to balance, 12 uL at cell1-3, rail to end, vial to analysis, sensor, cell5 50 uL, lamp, wash, fan, head back"
+
+params:
+  # ── UR programs, in run order ──
+  # Each must be in allowed_programs of its cell's config
+  # (server/nuc2/cell6_ur.toml, server/nuc1/cell7_ur.toml).
+  # Times are measured full runs, 2026-12-28.
+  synthesis_program: "synthsis.urp"                     # cell6: vial onto the balance, 14.5 s
+  analysis_program_vial: "analysis_move_vial.urp"       # cell7: vial, rail end -> holder, 21-23 s
+  analysis_program_head: "VialHeadHomePick2.urp"        # head onto the vial, 16.5 s
+  analysis_program_zensor: "DemoZensorPlace3.urp"       # sensor: zig -> hotplate, 24.3 s
+  analysis_program_wash: "DemoZensorWash.urp"           # hotplate -> KOH -> water -> zig, 47.5 s
+  analysis_program_init_head: "VialHeadHomePlace2.urp"  # head back to its home, 16.7 s
+
+  # ── rail ──
+  rail_home_mm: 17.98
+  rail_cell1_mm: 491.752
+  rail_cell2_mm: 729.246
+  rail_cell3_mm: 947.5   # 2026-09-30: taught by eye with the head at depth
+  rail_end_mm: 978.0   # the hard stop is at 980.37
+
+  # ── gantries, cell1-3 ──
+  c1_x_mm: 249.985
+  c1_z_mm: 223.0   # Z_A hit its lower limit at 224.3 (2026-10-13)
+  c2_x_mm: 245.0
+  c2_z_mm: 223.0
+  c3_x_mm: 243.0
+  c3_z_mm: 223.0
+  z_up_mm: 3.0   # not 0: the paired Z switches differ in height
+
+  # ── cell1-3 pumps ──
+  volume_uL: 12.0   # per cell
+  dispense_cycles: 1
+
+  # ── cell5 (analysis pump + ball-screw Z) ──
+  # Z frame: 0 at the upper (home) switch, +mm down; lower end-stop ~422.6.
+  c5_z_dispense_mm: 386.0   # 2026-12-03: re-taught by eye by the operator
+  c5_z_tol_mm: 0.5
+  c5_volume_uL: 50.0   # one cycle holds at most 125 uL (the syringe)
+  c5_soak_s: 10.0
+  c5_dry_s: 10.0
+
+  # ── all pumps ──
+  # The 90-degree valve pair, not 1 and 3 (LearnedPatterns #1).
+  source_port: 1
+  dispense_port: 2
+  init_force: 2
+
+  # ── motion and tolerances ──
+  speed_pct: 10
+  accel_pct: 0
+  rail_tol_mm: 2.0   # the rail coasts 1.5-1.8 mm past a target
+  gantry_tol_mm: 0.5
+
+defaults:
+  on_fail: abort          # a motion step must never be retried blindly
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: every cell answers before anything moves ────────────
+  - id: diag_cell6
+    cell: cell6
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d6
+
+  - id: diag_cell7
+    cell: cell7
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d7
+
+  - id: diag_cell4
+    cell: cell4
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d4
+
+  - id: diag_cell1
+    cell: cell1
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d1
+
+  - id: diag_cell2
+    cell: cell2
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d2
+
+  - id: diag_cell3
+    cell: cell3
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d3
+
+  - id: diag_cell5
+    cell: cell5
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d5
+
+  - id: verify_arm_ready
+    assert: "'${d6.arm.kind}' == 'ur' and ${d6.arm.ok} == True and ${d6.arm.ready} == True and ${d6.program.running} == False"
+
+  - id: verify_arm7_ready
+    assert: "'${d7.arm.kind}' == 'ur' and ${d7.arm.ok} == True and ${d7.arm.ready} == True and ${d7.program.running} == False"
+
+  - id: verify_rail_and_balance
+    assert: "${d4.stage.ok} == True and ${d4.balance.ok} == True"
+
+  # cell1 must have a pump, because the dispense step commands one. This
+  # half of the old pair still holds and still earns its place.
+  - id: verify_cell1_has_pump
+    assert: "${d1.pump.present} == True and ${d1.stage.ok} == True"
+
+  # The dispense steps below command all three pumps. A missing pump would
+  # otherwise surface as a 409 halfway through, with a head over the vial.
+  - id: verify_cell23_gantries
+    assert: "${d2.stage.ok} == True and ${d3.stage.ok} == True and ${d2.pump.present} == True and ${d3.pump.present} == True"
+
+  - id: verify_cell5
+    assert: "${d5.pump.ok} == True and ${d5.stage.ok} == True and ${d5.ok_to_initialize} == True"
+
+  # ── Initialize: home every gantry before anything else moves ────────
+  # Added 2026-08-27, after all three gantries were found holding an
+  # origin that was not their home switch. cell1's X had zeroed on the
+  # FAR end-stop, so `gantry/move x=260` drove back into the limit it was
+  # already resting on: `[RX] Stopped by Limit` immediately, encoder never
+  # left 0, run dead. cell2 was the same. Nothing had been rewired — the
+  # zero was simply in the wrong place, and no assert here could tell,
+  # because an encoder reporting 0 at the wrong end reads exactly like an
+  # encoder reporting 0 at the right one.
+  #
+  # So the run stops trusting whatever origin it inherits and establishes
+  # its own. Homing raises Z first and then traverses X, so the heads stay
+  # clear of the rail throughout. Budget from measurement: 30 s (cell1)
+  # and 45 s (cell2) when X had to cross the full travel.
+  #
+  # on_fail is abort, deliberately. A gantry that cannot find its switch
+  # has no coordinate frame, and every taught number below is meaningless
+  # for it — stopping here is better than descending onto a vial that is
+  # not where the scenario thinks it is.
+  - id: init_home_cell1
+    cell: cell1
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h1
+
+  - id: verify_init_cell1
+    assert: "${h1.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h1.x_mm} >= 0 and ${h1.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: init_home_cell2
+    cell: cell2
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h2
+
+  - id: verify_init_cell2
+    assert: "${h2.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h2.x_mm} >= 0 and ${h2.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: init_home_cell3
+    cell: cell3
+    action: gantry/home
+    timeout_s: 180.0
+    save_as: h3
+
+  - id: verify_init_cell3
+    assert: "${h3.x_mm} <= ${params.gantry_tol_mm} and ${params.gantry_tol_mm} + ${h3.x_mm} >= 0 and ${h3.z_mm} <= ${params.gantry_tol_mm}"
+
+  # ── cell6: the arm runs first, alone ────────────────────────────────
+  # 2026-09-30: rail home moved ahead of the arm — the arm's program expects the
+  # balance (on the rail) at home; on 09-30 it faulted (1/149, line 22) when the
+  # rail had been left at a station.
+  - id: init_home_cell5
+    cell: cell5
+    action: zstage/home
+    timeout_s: 180.0
+    save_as: h5
+
+  - id: verify_init_cell5
+    assert: "${h5.z_mm} <= ${params.c5_z_tol_mm}"
+
+
+  # EVERY HEAD MUST BE UP BEFORE THE RAIL MOVES AT ALL. The later guards
+  # only cover the gantry that just finished working; this one covers the
+  # state the run starts in, which is whatever the last session left
+  # behind. Teaching parks a head at its hover height and there is no
+  # reason it would have been raised since — cell1 was found at Z 223.65
+  # while writing this, with the rail already homed and about to be sent
+  # 470 mm to meet it.
+  #
+  # Both motors of each pair are checked, not an average: an average
+  # hides one Z sitting low while its partner is up, which is exactly the
+  # racked state that would reach furthest into the rail's path.
+  #
+  # Upper bound only. Positive Z is downward, so that is the direction
+  # that collides; a slightly negative reading is a head parked hard
+  # against its home limit, which is harmless.
+  #
+  # 2026-11-05: moved here from before the homing block, and now reads a
+  # fresh post-home diagnose instead of the start-of-run one. Before the
+  # move it refused a run whose only problem was a head left down by an
+  # aborted 1cycle (cell1 Z 223 mm, issue #54) — a state the homing steps
+  # above fix safely, since homing raises Z before it moves X and the
+  # rail does not move until rail_home. The guarantee is unchanged:
+  # every head is verified up, per motor, before the rail moves at all.
+  #
+  # It now runs after cell5's home too, so it covers every Z axis on the
+  # bench. cell5 is checked on its zstage/home result (h5), NOT a fresh
+  # read: PumpZThermalCell reports a cached Z in status and no position in
+  # diagnose, so a post-home read there would only echo the command.
+  - id: post_home_diag_cell1
+    cell: cell1
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: p1
+
+  - id: post_home_diag_cell2
+    cell: cell2
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: p2
+
+  - id: post_home_diag_cell3
+    cell: cell3
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: p3
+
+  - id: verify_all_gantries_up
+    assert: "${p1.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p1.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p2.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p2.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p3.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${p3.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${h5.z_mm} <= ${params.c5_z_tol_mm}"
+
+  - id: cell5_pump_init
+    cell: cell5
+    action: pump/initialize
+    body:
+      force: ${params.init_force}
+    timeout_s: 60.0
+    save_as: p5init
+
+  - id: verify_pump5_initialised
+    assert: "${p5init.plunger_uL} == 0"
+
+  - id: rail_home
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: ${params.rail_home_mm}   # 2026-09-30: was linear/home (server home_mm 5.0)
+    timeout_s: 180.0
+    save_as: railed
+  # `linear/home` parks at the cell's `home_mm` (5 mm), NOT at the 0 mm
+  # encoder origin: 0 is on the mechanical stop and homing onto it is
+  # what trips Err16.0 (cell/balance_linear_cell.py home_linear). This
+  # assert first read `y_mm <= 2.0` and failed a perfectly good home at
+  # 4.275 mm — the rail was right and the expectation was wrong.
+  - id: verify_railed
+    assert: "${railed.y_mm} - ${params.rail_home_mm} <= ${params.rail_tol_mm} and ${params.rail_home_mm} - ${railed.y_mm} <= ${params.rail_tol_mm}"
+
+  - id: rail_park_home
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_home_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+
+  - id: arm_enable
+    cell: cell6
+    action: arm/enable
+    save_as: en
+  - id: verify_enabled
+    assert: "${en.fault_cleared} == True"
+
+  - id: arm_program
+    cell: cell6
+    action: arm/program
+    body:
+      name: "${params.synthesis_program}"
+    # Above the cell's own max_program_s, so the CELL times out first and
+    # stops the arm. An L2 timeout would only drop the connection.
+    timeout_s: 1080.0
+    save_as: prog
+
+  # `completed` means the controller stopped with the arm healthy. It
+  # does NOT mean the arm reached a known pose or still held the vial.
+  - id: verify_arm_done
+    assert: "${prog.completed} == True"
+
+  # ── Rail: home, then out to cell1 in segments ───────────────────────
+  - id: rail_at_cell1
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_cell1_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+    save_as: rail1
+
+  - id: verify_rail_at_cell1
+    assert: "${rail1.y_mm} - ${params.rail_cell1_mm} <= ${params.rail_tol_mm} and ${params.rail_cell1_mm} - ${rail1.y_mm} <= ${params.rail_tol_mm}"
+
+  # ── cell1: approach, dispense, retract ──────────────────────────────
+  - id: cell1_pump_init
+    cell: cell1
+    action: pump/initialize
+    body:
+      force: "${params.init_force}"
+    timeout_s: 60.0
+    save_as: p1init
+
+  - id: verify_pump_initialised
+    assert: "${p1init.plunger_uL} == 0"
+
+  # X first with Z up. The cell orders a combined move up-X-down anyway,
+  # but splitting it makes the descent its own gated step.
+  - id: cell1_x_over_vial
+    cell: cell1
+    action: gantry/move
+    body:
+      x_mm: "${params.c1_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c1x
+
+  - id: verify_cell1_over_vial
+    assert: "${c1x.x_mm} - ${params.c1_x_mm} <= ${params.gantry_tol_mm} and ${params.c1_x_mm} - ${c1x.x_mm} <= ${params.gantry_tol_mm}"
+
+  - id: cell1_descend
+    cell: cell1
+    action: gantry/move
+    body:
+      x_mm: "${params.c1_x_mm}"
+      z_mm: "${params.c1_z_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c1z
+  - id: verify_cell1_descended
+    assert: "${c1z.z_mm} - ${params.c1_z_mm} <= ${params.gantry_tol_mm} and ${params.c1_z_mm} - ${c1z.z_mm} <= ${params.gantry_tol_mm}"
+
+  # One aspirate/dispense cycle: valve->reservoir, draw, valve->tip, expel.
+  # Watch the tip — the valve reporting a port number does not prove
+  # liquid moved (LearnedPatterns #1). The eye is the instrument here;
+  # the operator's decision was to verify by sight, not by balance delta.
+  - id: cell1_dispense
+    cell: cell1
+    action: pump/cycle
+    body:
+      cycles: ${params.dispense_cycles}
+      volume_uL: "${params.volume_uL}"
+      source_port: "${params.source_port}"
+      dispense_port: "${params.dispense_port}"
+    timeout_s: 420.0
+    save_as: disp
+  - id: verify_dispensed
+    assert: "${disp.cycles_done} == ${params.dispense_cycles}"
+
+  - id: cell1_retract
+    cell: cell1
+    action: gantry/move
+    body:
+      x_mm: "${params.c1_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c1up
+
+  # THE GUARD. The rail moves next, and cell1's head is in its path.
+  # status() re-reads the encoders rather than echoing the move, so this
+  # is a measurement, not the request repeated back.
+  - id: cell1_status
+    cell: cell1
+    action: status
+    method: GET
+    timeout_s: 20.0
+    save_as: c1s
+
+  - id: verify_cell1_clear
+    assert: "${c1s.stage_z_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${c1s.error} == null"
+
+  # ── Rail on to cell2 ────────────────────────────────────────────────
+  - id: rail_at_cell2
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_cell2_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+    save_as: rail2
+
+  - id: verify_rail_at_cell2
+    assert: "${rail2.y_mm} - ${params.rail_cell2_mm} <= ${params.rail_tol_mm} and ${params.rail_cell2_mm} - ${rail2.y_mm} <= ${params.rail_tol_mm}"
+
+  # ── cell2: approach, dispense, retract ───────────────────
+  # The same block cell1 runs, against cell2's own pump. Initialize
+  # first: it drives the plunger to a known zero, and the assert is what
+  # proves it got there rather than reporting a position it never left.
+  - id: cell2_pump_init
+    cell: cell2
+    action: pump/initialize
+    body:
+      force: "${params.init_force}"
+    timeout_s: 60.0
+    save_as: p2init
+
+  - id: verify_pump2_initialised
+    assert: "${p2init.plunger_uL} == 0"
+
+  - id: cell2_x_over_vial
+    cell: cell2
+    action: gantry/move
+    body:
+      x_mm: "${params.c2_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c2x
+
+  - id: verify_cell2_over_vial
+    assert: "${c2x.x_mm} - ${params.c2_x_mm} <= ${params.gantry_tol_mm} and ${params.c2_x_mm} - ${c2x.x_mm} <= ${params.gantry_tol_mm}"
+
+  - id: cell2_descend
+    cell: cell2
+    action: gantry/move
+    body:
+      x_mm: "${params.c2_x_mm}"
+      z_mm: "${params.c2_z_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c2z
+  - id: verify_cell2_descended
+    assert: "${c2z.z_mm} - ${params.c2_z_mm} <= ${params.gantry_tol_mm} and ${params.c2_z_mm} - ${c2z.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: cell2_dispense
+    cell: cell2
+    action: pump/cycle
+    body:
+      cycles: ${params.dispense_cycles}
+      volume_uL: "${params.volume_uL}"
+      source_port: "${params.source_port}"
+      dispense_port: "${params.dispense_port}"
+    timeout_s: 420.0
+    save_as: disp2
+
+  - id: verify_dispensed2
+    assert: "${disp2.cycles_done} == ${params.dispense_cycles}"
+
+  - id: cell2_retract
+    cell: cell2
+    action: gantry/move
+    body:
+      x_mm: "${params.c2_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c2up
+
+  - id: cell2_status
+    cell: cell2
+    action: status
+    method: GET
+    timeout_s: 20.0
+    save_as: c2s
+
+  - id: verify_cell2_clear
+    assert: "${c2s.stage_z_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${c2s.error} == null"
+
+  # ── Rail on to cell3 ────────────────────────────────────────────────
+  - id: rail_at_cell3
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_cell3_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+    save_as: rail3
+
+  - id: verify_rail_at_cell3
+    assert: "${rail3.y_mm} - ${params.rail_cell3_mm} <= ${params.rail_tol_mm} and ${params.rail_cell3_mm} - ${rail3.y_mm} <= ${params.rail_tol_mm}"
+
+  # ── cell3: approach, dispense, retract ────────────────────
+  # The same block cell1 runs, against cell3's own pump. Initialize
+  # first: it drives the plunger to a known zero, and the assert is what
+  # proves it got there rather than reporting a position it never left.
+  - id: cell3_pump_init
+    cell: cell3
+    action: pump/initialize
+    body:
+      force: "${params.init_force}"
+    timeout_s: 60.0
+    save_as: p3init
+
+  - id: verify_pump3_initialised
+    assert: "${p3init.plunger_uL} == 0"
+
+  - id: cell3_x_over_vial
+    cell: cell3
+    action: gantry/move
+    body:
+      x_mm: "${params.c3_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c3x
+
+  - id: verify_cell3_over_vial
+    assert: "${c3x.x_mm} - ${params.c3_x_mm} <= ${params.gantry_tol_mm} and ${params.c3_x_mm} - ${c3x.x_mm} <= ${params.gantry_tol_mm}"
+
+  - id: cell3_descend
+    cell: cell3
+    action: gantry/move
+    body:
+      x_mm: "${params.c3_x_mm}"
+      z_mm: "${params.c3_z_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c3z
+  - id: verify_cell3_descended
+    assert: "${c3z.z_mm} - ${params.c3_z_mm} <= ${params.gantry_tol_mm} and ${params.c3_z_mm} - ${c3z.z_mm} <= ${params.gantry_tol_mm}"
+
+  - id: cell3_dispense
+    cell: cell3
+    action: pump/cycle
+    body:
+      cycles: ${params.dispense_cycles}
+      volume_uL: "${params.volume_uL}"
+      source_port: "${params.source_port}"
+      dispense_port: "${params.dispense_port}"
+    timeout_s: 420.0
+    save_as: disp3
+
+  - id: verify_dispensed3
+    assert: "${disp3.cycles_done} == ${params.dispense_cycles}"
+
+  - id: cell3_retract
+    cell: cell3
+    action: gantry/move
+    body:
+      x_mm: "${params.c3_x_mm}"
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c3up
+
+  - id: cell3_status
+    cell: cell3
+    action: status
+    method: GET
+    timeout_s: 20.0
+    save_as: c3s
+
+  - id: verify_cell3_clear
+    assert: "${c3s.stage_z_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${c3s.error} == null"
+
+  # ── Rail to its end position ────────────────────────────────────────
+  # 970, not the 980.214 hard stop: parking against the stop is what
+  # raised the fault that then refused the next move.
+  - id: rail_to_end
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_end_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+    save_as: railend
+
+  - id: verify_rail_at_end
+    assert: "${railend.y_mm} - ${params.rail_end_mm} <= ${params.rail_tol_mm} and ${params.rail_end_mm} - ${railend.y_mm} <= ${params.rail_tol_mm}"
+
+  # ── NO RETURN HOME: the rail stays at rail_end_mm for cell7 ────────
+  # The synthesis-only file sends the rail home here. This one does not,
+  # because the analysis arm picks from the balance at the end position.
+
+  # ── cell3 alone goes back to X 0 before the analysis arm starts ─────
+  # Added 2026-09-17. cell3's station is the closest to the rail end where
+  # cell7 works, so this one head is cleared out of the way while the
+  # other two stay where cellN_retract left them. Z stays at z_up — the
+  # head only travels sideways.
+  - id: cell3_x_home
+    cell: cell3
+    action: gantry/move
+    body:
+      x_mm: 0.0
+      z_mm: "${params.z_up_mm}"
+      speed_pct: "${params.speed_pct}"
+      accel_pct: "${params.accel_pct}"
+    timeout_s: 120.0
+    save_as: c3home
+
+  - id: verify_cell3_x_home
+    assert: "${c3home.x_mm} <= ${params.gantry_tol_mm} and ${c3home.z_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm}"
+
+  # ── The other gantries do NOT park here any more ────────────────────
+  # They used to go to X 0 at this point, before the analysis arm ran.
+  # 2026-09-17: the operator moved that return to the very end so it
+  # happens together with the rail's, which means the heads stay where
+  # cellN_retract left them (their own X, Z_up) while cell7 works at the
+  # rail end. cell3's station is the closest to that end — watch the
+  # clearance there on the first runs.
+
+  # ── Analysis hand-off: cell7 fetches the vial from the rail's end ────
+  # All three heads are up and the rail is at its end by now.
+  - id: arm7_enable
+    cell: cell7
+    action: arm/enable
+    save_as: en7
+
+  - id: verify_arm7_enabled
+    assert: "${en7.fault_cleared} == True"
+
+  - id: arm7_pick_and_place_vial
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_vial}"
+    # Above the cell's max_program_s, for the same reason as cell6.
+    timeout_s: 1080.0
+    save_as: prog7v
+
+  - id: verify_arm7_vial
+    assert: "${prog7v.completed} == True"
+
+  - id: arm7_pick_and_place_head
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_head}"
+    timeout_s: 1080.0
+    save_as: prog7h
+
+  - id: verify_arm7_head
+    assert: "${prog7h.completed} == True"
+
+  # ── Sensor read, then wash ──────────────────────────────────────────
+  # Same arm, straight after the head is placed. Sequential like the rest
+  # of this file: cell6 and cell7 never share a parallel block until the
+  # reach overlap is measured (cell7.toml, GAP-8).
+  - id: arm7_zensor
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_zensor}"
+    timeout_s: 1080.0
+    save_as: prog7z
+
+  - id: verify_arm7_zensor
+    assert: "${prog7z.completed} == True"
+
+  # cell5: the analysis pump dispenses into the vial while it sits in the
+  # analysis holder (after the sensor place, before the wash — operator's order,
+  # 2026-10-12). Z goes from its upper home to the taught point in one move,
+  # the pump runs one cycle, Z homes again before the arm comes back.
+  - id: cell5_z_dispense
+    cell: cell5
+    action: zstage/move
+    body:
+      z_mm: ${params.c5_z_dispense_mm}
+      speed_pct: ${params.speed_pct}
+      accel_pct: ${params.accel_pct}
+    timeout_s: 120.0
+    save_as: c5z
+
+  - id: verify_cell5_at_dispense
+    assert: "${c5z.z_mm} - ${params.c5_z_dispense_mm} <= ${params.c5_z_tol_mm} and ${params.c5_z_dispense_mm} - ${c5z.z_mm} <= ${params.c5_z_tol_mm}"
+
+  - id: cell5_dispense
+    cell: cell5
+    action: pump/cycle
+    body:
+      cycles: 1
+      volume_uL: ${params.c5_volume_uL}
+      source_port: ${params.source_port}
+      dispense_port: ${params.dispense_port}
+    timeout_s: 60.0
+    save_as: disp5
+
+  - id: verify_dispensed5
+    assert: "${disp5.cycles_done} == 1"
+
+  - id: cell5_z_home
+    cell: cell5
+    action: zstage/home
+    timeout_s: 180.0
+    save_as: c5home
+
+  - id: verify_cell5_home
+    assert: "${c5home.z_mm} <= ${params.c5_z_tol_mm}"
+
+  # 2026-10-14: the IR lamp (plug 1) is on for the soak hold and off again
+  # before the wash. lamp/ is a hazard prefix: the orchestrator waits for the
+  # operator's confirmation before the first lamp/switch of a run.
+  - id: cell5_lamp_on
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: true
+    timeout_s: 30.0
+    save_as: lamp_on
+
+  - id: verify_lamp_on
+    assert: "${lamp_on.is_on} == True"
+
+  # 2026-10-14: hold with the dispensed liquid in the vial before the wash.
+  # No cell is called; Z is already home and the arm is idle at its rest pose.
+  - id: cell5_soak
+    wait_s: ${params.c5_soak_s}
+
+  # 2026-10-14: retry — a dropped plug call here would
+  # leave the lamp on for the rest of the run.
+  - id: cell5_lamp_off
+    cell: cell5
+    action: lamp/switch
+    body:
+      enabled: false
+    timeout_s: 30.0
+    on_fail: retry
+    retries: 2
+    save_as: lamp_off
+
+  - id: verify_lamp_off
+    assert: "${lamp_off.is_on} == False"
+
+  - id: arm7_zensor_wash
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_wash}"
+    timeout_s: 1080.0
+    save_as: prog7w
+
+  - id: verify_arm7_wash
+    assert: "${prog7w.completed} == True"
+
+  # The closing move of the analysis arm.
+  - id: cell5_fan_on
+    cell: cell5
+    action: fan/switch
+    body:
+      enabled: true
+    timeout_s: 30.0
+    save_as: fan_on
+
+  - id: verify_fan_on
+    assert: "${fan_on.is_on} == True"
+
+  # 2026-12-02: drying hold with the fan on, 5 s. Nothing heats now. No cell is called; the arm is
+  # idle at its Safe Home after the wash.
+  - id: cell5_dry
+    wait_s: ${params.c5_dry_s}
+
+  # 2026-10-14: fan off right after the drying hold (operator's request). It
+  # used to run on until after the shutdown block; the fan's on-time is now
+  # exactly c5_dry_s. Retry, as the lamp switch-off above.
+  - id: cell5_fan_off
+    cell: cell5
+    action: fan/switch
+    body:
+      enabled: false
+    timeout_s: 30.0
+    on_fail: retry
+    retries: 2
+    save_as: fan_off
+
+  - id: verify_fan_off
+    assert: "${fan_off.is_on} == False"
+
+  - id: arm7_init_head
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.analysis_program_init_head}"
+    timeout_s: 1080.0
+    save_as: prog7i
+
+  - id: verify_arm7_init_head
+    assert: "${prog7i.completed} == True"

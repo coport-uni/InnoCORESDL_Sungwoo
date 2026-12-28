@@ -15,6 +15,14 @@ reaches the robot:
   three times (complete, stop mid-run, timeout). Only with the operator
   at the bench holding the e-stop, pendant in Remote, reach clear.
 
+Every tier runs on a *reviewed* controller: cell7 (192.168.0.144) and,
+since 2026-12-28, cell6 (192.168.0.143), each with its own Test1.urp
+backed up and read (waypoints, run once). Against any other UR the
+no-motion tier sends read-only Dashboard queries and RTDE receive only:
+every test that sends ``load``, ``play``, ``stop`` or ``enable``, or
+needs a Test1 backup, skips. A test that needs the pendant in Remote
+skips when it is not.
+
 The cell7 server must not be running against the same controller while
 these run (CLAUDE.md folder rule #2).
 
@@ -43,19 +51,37 @@ from cell.cell_protocol import (  # noqa: E402
     InvalidArgError,
     WrongStateError,
 )
-from cell.ur_arm_cell import UrArmCell, UrArmConfig  # noqa: E402
+from cell.ur_arm_cell import (  # noqa: E402
+    MODE_RUNNING,
+    SAFETY_NORMAL,
+    UrArmCell,
+    UrArmConfig,
+)
 
 UR_HOST = os.environ.get("UR_HOST")
 UR_MOTION = os.environ.get("UR_MOTION") == "1"
+CELL7_HOST = "192.168.0.144"
+CELL6_HOST = "192.168.0.143"
 CONFIG_PATH = REPO_ROOT / "server/nuc1/cell7_ur.toml"
+CELL6_CONFIG_PATH = REPO_ROOT / "server/nuc2/cell6_ur.toml"
+CELL6_PORT = 17064
+#: The cell config the fixture reads for each known controller.
+CONFIG_BY_HOST = {CELL7_HOST: CONFIG_PATH, CELL6_HOST: CELL6_CONFIG_PATH}
 TEST_PROGRAM = "Test1.urp"
-TEST1_BACKUP = REPO_ROOT / "scenarios/URRobot/Cell7_144/InnoCORE/Test1.urp"
+#: Each reviewed controller's own Test1.urp backup. cell7's ends on
+#: Waypoint_1; cell6's runs WP1 -> WP2 -> WP3 and ends on Waypoint_3.
+TEST1_BACKUP_BY_HOST = {
+    CELL7_HOST: REPO_ROOT / "scenarios/URRobot/Cell7_144/InnoCORE/Test1.urp",
+    CELL6_HOST: REPO_ROOT / "scenarios/URRobot/Cell6_143/InnoCORE/Test1.urp",
+}
 MISSING_PROGRAM = "DoesNotExist_ur_arm_cell_test.urp"
 JOINT_COUNT = 6
 RAD_TO_DEG = 180.0 / math.pi
-#: Test1 ends on Waypoint_1; measured end error 0.002-0.003 deg (M1).
+#: Test1 ends on its last waypoint; measured end error 0.002-0.003 deg
+#: (M1, both cells).
 END_POSE_TOL_DEG = 0.05
-#: Test1 is 2.3 s of motion (M1); a timeout below that must fire.
+#: Test1 is 2.3 s (cell7) / 1.8 s (cell6) of motion (M1); a timeout
+#: below that must fire.
 SHORT_TIMEOUT_S = 0.8
 #: Into the motion before the stop test calls stop().
 STOP_AFTER_S = 0.6
@@ -72,11 +98,53 @@ needs_motion = pytest.mark.skipif(
 )
 
 
-def _waypoint_1_deg() -> list[float]:
-    root = ET.fromstring(gzip.decompress(TEST1_BACKUP.read_bytes()))
-    first = next(root.iter("Waypoint"))
-    angles = first.find("./position/JointAngles").get("angles")
+def _is_reviewed() -> bool:
+    """Whether UR_HOST is a controller whose Test1.urp has been reviewed."""
+    return UR_HOST in TEST1_BACKUP_BY_HOST
+
+
+#: For tests that send a state-changing command (load, play, stop,
+#: enable) or rely on the controller's Test1.urp and its backup.
+reviewed_only = pytest.mark.skipif(
+    UR_HOST is not None and not _is_reviewed(),
+    reason=(
+        f"reviewed controllers only ({', '.join(TEST1_BACKUP_BY_HOST)}): "
+        f"sends load/play/stop/enable or needs Test1.urp; no program on "
+        f"{UR_HOST} has been reviewed"
+    ),
+)
+
+
+def _remote(cell) -> bool:
+    """Whether the pendant is in Remote Control, asked of the Dashboard."""
+    reply = cell._robot.dashboard_command("is in remote control")
+    return "true" in reply.lower()
+
+
+def _require_remote(cell) -> None:
+    """Skip the calling test when the pendant is in local control."""
+    if not _remote(cell):
+        pytest.skip(
+            f"pendant of {UR_HOST} is in local control; this test needs "
+            "Remote Control"
+        )
+
+
+def _last_waypoint_deg() -> list[float]:
+    """The joint angles of the last waypoint in UR_HOST's Test1 backup."""
+    backup = TEST1_BACKUP_BY_HOST[UR_HOST]
+    root = ET.fromstring(gzip.decompress(backup.read_bytes()))
+    last = list(root.iter("Waypoint"))[-1]
+    angles = last.find("./position/JointAngles").get("angles")
     return [float(v) * RAD_TO_DEG for v in angles.split(",")]
+
+
+def test_reviewed_test1_backups_run_once() -> None:
+    # A looping program never reaches STOPPED (LearnedPatterns #61).
+    for host, backup in TEST1_BACKUP_BY_HOST.items():
+        root = ET.fromstring(gzip.decompress(backup.read_bytes()))
+        main = root.find("./children/MainProgram")
+        assert main.get("runOnlyOnce") == "true", host
 
 
 # ── no network ──────────────────────────────────────────────────────────
@@ -96,9 +164,47 @@ def test_cell7_ur_config_selects_the_ur_shape() -> None:
     assert _infer_cell(CONFIG_PATH) == "ur_arm"
     cfg, server = _load_ur_arm(CONFIG_PATH)
     assert server.port == 17066
-    assert cfg.allowed_programs == (TEST_PROGRAM,)
+    # Test1_slow.urp: the M1b speed-edited copy (2026-12-28).
+    # The rest: shortcut_analysis_1228.yaml (#84).
+    assert cfg.allowed_programs == (
+        TEST_PROGRAM,
+        "Test1_slow.urp",
+        "VialHeadHomePick2.urp",
+        "DemoZensorPlace3.urp",
+        "DemoZensorWash.urp",
+        "VialHeadHomePlace2.urp",
+        "analysis_move_vial.urp",
+    )
     # The FR5 config must still select the FR5 cell.
     assert _infer_cell(REPO_ROOT / "server/nuc1/cell7.toml") == "arm"
+
+
+def test_cell6_ur_config_selects_the_ur_shape() -> None:
+    from server.__main__ import _infer_cell, _load_ur_arm
+
+    assert _infer_cell(CELL6_CONFIG_PATH) == "ur_arm"
+    cfg, server = _load_ur_arm(CELL6_CONFIG_PATH)
+    assert server.port == CELL6_PORT
+    assert cfg.ip_address == CELL6_HOST
+    # cell6's own Test1 (taught on cell6, set to run once 2026-12-28);
+    # cell7's Test1 is a different program and is not on this list.
+    # synthsis.urp: the synthesis step of shortcut_cycle_1228.yaml.
+    assert cfg.allowed_programs == (TEST_PROGRAM, "synthsis.urp")
+    cell7_cfg, _ = _load_ur_arm(CONFIG_PATH)
+    assert cfg.ip_address != cell7_cfg.ip_address
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Test1.lua", "InnoCORE/Test1.urp", "../Test1.urp", "Other.urp", ""],
+)
+def test_bad_program_names_are_refused_without_a_controller(name) -> None:
+    # No robot at all: a name check that reached the controller would
+    # raise AttributeError here instead of InvalidArgError.
+    robotless = UrArmCell(None, UrArmConfig(allowed_programs=(TEST_PROGRAM,)))
+    with pytest.raises(InvalidArgError):
+        robotless.start_program(name)
+    assert robotless._program is None
 
 
 # ── real controller, no motion ──────────────────────────────────────────
@@ -106,7 +212,7 @@ def test_cell7_ur_config_selects_the_ur_shape() -> None:
 def cell():
     from server.__main__ import _load_ur_arm
 
-    cfg, _ = _load_ur_arm(CONFIG_PATH)
+    cfg, _ = _load_ur_arm(CONFIG_BY_HOST.get(UR_HOST, CONFIG_PATH))
     cfg = UrArmConfig(
         robot_id=cfg.robot_id,
         ip_address=UR_HOST,
@@ -121,7 +227,33 @@ def cell():
 
 
 @needs_robot
+def test_diagnose_health_matches_the_dashboard(cell) -> None:
+    # Holds on any UR, Remote or local: only read-only queries.
+    mode = cell._robot.dashboard_command("robotmode")
+    safety = cell._robot.dashboard_command("safetystatus")
+    remote = _remote(cell)
+    report = cell.diagnose()
+    arm = report["arm"]
+    assert arm["reachable"] is True, arm
+    assert arm["kind"] == "ur"
+    assert arm["ip"] == UR_HOST
+    assert arm["detail"] is None
+    assert len(arm["joints_deg"]) == JOINT_COUNT
+    healthy = SAFETY_NORMAL in safety.upper() and MODE_RUNNING in mode.upper()
+    assert (arm["fault"] == [0, 0]) is healthy, (arm, mode, safety)
+    assert arm["remote_control"] is remote
+    assert arm["ready"] is (healthy and remote)
+    if not remote:
+        assert arm["ready"] is False
+    assert report["program"]["running"] is False
+    assert report["program"]["name"] is None
+    assert isinstance(report["program"]["controller_state"], str)
+    assert report["program"]["controller_state"]
+
+
+@needs_robot
 def test_diagnose_reports_a_ready_arm(cell) -> None:
+    _require_remote(cell)
     report = cell.diagnose()
     arm = report["arm"]
     assert arm["reachable"] is True
@@ -144,6 +276,7 @@ def test_status_reads_the_encoder_twice_independently(cell) -> None:
 
 
 @needs_robot
+@reviewed_only
 @pytest.mark.parametrize(
     "name",
     ["Test1.lua", "InnoCORE/Test1.urp", "../Test1.urp", "Other.urp", ""],
@@ -157,7 +290,9 @@ def test_bad_program_names_are_refused_before_the_controller(
 
 
 @needs_robot
+@reviewed_only
 def test_a_missing_program_is_a_device_fault_and_nothing_moves(cell) -> None:
+    _require_remote(cell)
     before = cell.status()["joints_deg"]
     with pytest.raises(DeviceFaultError, match="load"):
         cell.start_program(MISSING_PROGRAM)
@@ -174,6 +309,7 @@ def test_await_without_a_program_is_wrong_state(cell) -> None:
 
 
 @needs_robot
+@reviewed_only
 def test_stop_when_idle_never_raises(cell) -> None:
     result = cell.stop()
     assert result["program"] == "idle"
@@ -187,7 +323,9 @@ def test_jog_is_not_offered(cell) -> None:
 
 
 @needs_robot
+@reviewed_only
 def test_enable_on_a_healthy_arm_changes_nothing(cell) -> None:
+    _require_remote(cell)
     out = cell.prepare_arm()
     assert out["error_before"] == [0, 0]
     assert out["error_settled"] == [0, 0]
@@ -224,7 +362,10 @@ def _wait_idle(cell) -> None:
 
 
 @needs_motion
-def test_program_runs_to_completion_and_ends_on_waypoint_1(cell) -> None:
+@reviewed_only
+def test_program_runs_to_completion_and_ends_on_its_last_waypoint(
+    cell,
+) -> None:
     _wait_idle(cell)
     started = cell.start_program(TEST_PROGRAM)
     assert started["started_by"] in ("state", "encoder")
@@ -235,18 +376,19 @@ def test_program_runs_to_completion_and_ends_on_waypoint_1(cell) -> None:
     assert _at_rest(cell), "await_program returned while the arm moved"
     assert result["completed"] is True
     assert result["last_line"] is None
-    # Test1 is ~2.3 s of motion; a "completed" in milliseconds would be
-    # the start race (LearnedPatterns #46/#57).
+    # Test1 is 1.8-2.3 s of motion; a "completed" in milliseconds would
+    # be the start race (LearnedPatterns #46/#57).
     assert result["elapsed_s"] > 1.0
-    wp1 = _waypoint_1_deg()
+    last = _last_waypoint_deg()
     error = max(
-        abs(a - b) for a, b in zip(result["joints_deg"], wp1, strict=True)
+        abs(a - b) for a, b in zip(result["joints_deg"], last, strict=True)
     )
     assert error < END_POSE_TOL_DEG, error
     assert cell.diagnose()["program"]["last"]["outcome"] == "completed"
 
 
 @needs_motion
+@reviewed_only
 def test_stop_mid_run_ends_await_as_stopped(cell) -> None:
     import threading
 
@@ -276,6 +418,7 @@ def test_stop_mid_run_ends_await_as_stopped(cell) -> None:
 
 
 @needs_motion
+@reviewed_only
 def test_timeout_stops_the_program(cell) -> None:
     short = UrArmCell(
         cell._robot,

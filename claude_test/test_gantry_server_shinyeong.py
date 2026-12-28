@@ -312,7 +312,6 @@ def _prove_reachable(
     print(f"{cell_name} is reachable on all three axes.\n")
 
 
-def _open_pump(config: Config, cell_name: str) -> SyringePumpController:
 def _open_pump(
     config: Config, cell_name: str, expect_serial: str | None
 ) -> SyringePumpController:
@@ -522,7 +521,6 @@ def main(argv: list[str] | None = None) -> int:
         # After the gantry, not before: a bench that is refusing on its
         # motors should not have had its pump opened first.
         if pump_port is not None:
-            pump = _open_pump(config, args.cell)
             pump = _open_pump(config, args.cell, pump_serial)
         else:
             print(f"{args.cell}: no pump — /v1/pump/* will answer 409.\n")

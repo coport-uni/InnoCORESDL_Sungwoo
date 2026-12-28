@@ -1,0 +1,11 @@
+ Program
+   Variables Setup
+   Robot Program
+     Gripper Open (2)
+     MoveL
+       ZensorHotplateH
+       ZensorHotplate
+       Gripper Close (2)
+       'PENDANT: add If not rq_is_object_detected("2") -> Popup + Halt'
+       Wait: 1.0
+       ZensorHotplateH
