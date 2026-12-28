@@ -1,0 +1,25 @@
+ Program
+   Variables Setup
+   BeforeStart
+     Gripper Activate
+     Gripper Open (1)
+   Robot Program
+     MoveJ
+       Homo_pose
+     Cam Locate
+       For next object
+         MoveJ
+           pick_ap
+         MoveL
+           pick
+         Gripper Close (1)
+         MoveL
+           pick_ap
+       If no object found
+         'Optional'
+     MoveL
+       Waypoint_1
+     Gripper Open (1)
+     MoveL
+       Waypoint_2
+     Wait: 3.0

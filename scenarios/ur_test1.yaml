@@ -1,0 +1,112 @@
+# ur_test1.yaml — 2026-12-28. Both UR arms run their own stored Test1.urp
+# through L2, one after the other (issue #76).
+#
+# The first L2 check of the UR cells: the orchestrator drives cell7 and
+# then cell6 over HTTP /v1 only. Each arm runs the Test1.urp that was
+# taught on that robot. They are two different programs with the same
+# shape (one MoveL at 0.25 m/s, 1.2 m/s²):
+#   cell7: WP1 -> WP2 -> WP3 -> WP1, ends on Waypoint_1
+#          (backup scenarios/URRobot/Cell7_144/)
+#   cell6: WP1 -> WP2 -> WP3, ends on Waypoint_3
+#          (backup scenarios/URRobot/Cell6_143/)
+#
+# The arms run strictly in sequence, never in one parallel block: L2
+# cannot model two cells sharing one workspace (docs/L1_AUDIT.md GAP-8).
+#
+# Completion: a UR stored program reports no line number, so
+# `last_line` is always null. There is no FR5-style line floor; a run
+# counts as complete when the cell says `completed`, and when it took at
+# least arm_min_elapsed_s and at most arm_max_elapsed_s. The floor is
+# what tells a real run from a start race (LearnedPatterns #46/#57/#58).
+# Measured 2026-12-28 on PolyScope 5.26.4:
+#   cell7: 1.9-3.4 s depending on the start pose
+#   cell6: 1.8-3.5 s depending on the start pose
+# The end pose is not asserted here (asserts cannot index a list). The
+# runlog keeps joints_deg; compare it with the backup's last waypoint.
+#
+# Servers needed: cell7 on server/nuc1/cell7_ur.toml (17066) and cell6 on
+# server/nuc2/cell6_ur.toml (17064), pendants in Remote.
+#   python -m orchestrator validate scenarios/ur_test1.yaml
+#   python -m orchestrator run scenarios/ur_test1.yaml --step-mode
+
+name: ur_test1
+description: >
+  cell7 then cell6 each run their own stored Test1.urp through the UR
+  cell's arm/program, after a readiness check. Nothing else moves.
+
+params:
+  program: "Test1.urp"
+  # The floor separates a real run from a start race (completion
+  # reported in milliseconds); the ceiling catches a program that loops
+  # or stalls (LearnedPatterns #61).
+  arm_min_elapsed_s: 1.0
+  arm_max_elapsed_s: 10.0
+
+defaults:
+  on_fail: abort          # a motion step must never be retried blindly
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: nothing moves until both arms answer ready ──────────
+  - id: diag_cell7
+    cell: cell7
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d7
+
+  - id: verify_cell7_ready
+    assert: "'${d7.arm.kind}' == 'ur' and ${d7.arm.ready} == True and ${d7.program.running} == False"
+
+  - id: diag_cell6
+    cell: cell6
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d6
+
+  - id: verify_cell6_ready
+    assert: "'${d6.arm.kind}' == 'ur' and ${d6.arm.ready} == True and ${d6.program.running} == False"
+
+  # ── cell7 ───────────────────────────────────────────────────────────
+  - id: cell7_enable
+    cell: cell7
+    action: arm/enable
+    save_as: en7
+
+  - id: verify_cell7_enabled
+    assert: "${en7.fault_cleared} == True"
+
+  - id: cell7_program
+    cell: cell7
+    action: arm/program
+    body:
+      name: "${params.program}"
+    # Above the cell's own max_program_s (60 s), so the CELL times out
+    # first and stops the program; an L2 timeout would only drop the
+    # connection and leave the controller running.
+    timeout_s: 90.0
+    save_as: p7
+
+  - id: verify_cell7_done
+    assert: "${p7.completed} == True and ${p7.last_line} == None and ${p7.elapsed_s} >= ${params.arm_min_elapsed_s} and ${p7.elapsed_s} <= ${params.arm_max_elapsed_s}"
+
+  # ── cell6 (only after cell7 has finished) ───────────────────────────
+  - id: cell6_enable
+    cell: cell6
+    action: arm/enable
+    save_as: en6
+
+  - id: verify_cell6_enabled
+    assert: "${en6.fault_cleared} == True"
+
+  - id: cell6_program
+    cell: cell6
+    action: arm/program
+    body:
+      name: "${params.program}"
+    timeout_s: 90.0
+    save_as: p6
+
+  - id: verify_cell6_done
+    assert: "${p6.completed} == True and ${p6.last_line} == None and ${p6.elapsed_s} >= ${params.arm_min_elapsed_s} and ${p6.elapsed_s} <= ${params.arm_max_elapsed_s}"

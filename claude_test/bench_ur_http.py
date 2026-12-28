@@ -8,8 +8,9 @@ Without ``--yes`` it only reads ``GET /v1/diagnose``. **With ``--yes``
 the arm moves**: it runs the program to completion with
 ``POST /v1/arm/program``, then runs it again and sends ``POST /v1/stop``
 ``--stop-after-s`` into the request, from a second thread, while the
-first request is still waiting. Pass ``--yes`` only after the operator
-has confirmed in person (bench, e-stop in hand, reach clear).
+first request is still waiting (skip that with ``--no-stop-run``).
+Pass ``--yes`` only after the operator has confirmed in person (bench,
+e-stop in hand, reach clear).
 
 Example::
 
@@ -121,6 +122,11 @@ def main() -> None:
     ap.add_argument("--program", default=DEFAULT_PROGRAM)
     ap.add_argument("--stop-after-s", type=float, default=DEFAULT_STOP_AFTER_S)
     ap.add_argument(
+        "--no-stop-run",
+        action="store_true",
+        help="only the run to completion, no mid-run /v1/stop",
+    )
+    ap.add_argument(
         "--yes",
         action="store_true",
         help="MOVE THE ARM (operator confirmed in person)",
@@ -138,8 +144,9 @@ def main() -> None:
         )
         if args.yes:
             _full_run(client, args.program, out)
-            time.sleep(SETTLE_BETWEEN_RUNS_S)
-            _stop_run(client, args.program, args.stop_after_s, out)
+            if not args.no_stop_run:
+                time.sleep(SETTLE_BETWEEN_RUNS_S)
+                _stop_run(client, args.program, args.stop_after_s, out)
     text = "\n".join(out)
     print(text)
     if args.log:

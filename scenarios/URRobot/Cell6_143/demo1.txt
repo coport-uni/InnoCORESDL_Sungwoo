@@ -1,0 +1,14 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveL
+       Waypoint_1
+       Waypoint_2
+       Gripper Activate
+       Gripper Close (1)
+       MoveL
+         Waypoint_3
+         Waypoint_4
+         Gripper Open (1)
+         Waypoint_1
+     'MoveL'

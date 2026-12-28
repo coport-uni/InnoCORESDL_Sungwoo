@@ -2006,3 +2006,73 @@ run such scripts from a file.
 - **Rule**: An "it stopped" answer means the arm is at rest, not that
   the stop command was accepted. Check rest immediately in the test; a
   settle sleep before the check hides exactly this bug.
+
+## 60. A UR Dashboard socket opened in Local keeps refusing after the pendant goes to Remote
+
+- **Problem**: (2026-12-28, M1b on the cell7 UR) The UR cell server had
+  been started while the pendant was in Local. After the operator
+  switched to Remote, `load` on that server's Dashboard socket was
+  refused: "Command is not allowed due to safety reasons, please switch
+  robot to Remote Control mode and reconnect to port 29999". On the same
+  socket, `is in remote control` answered `true`, so the cell's
+  `diagnose` said `ready: true` while every motion request failed with
+  a 500.
+- **Cause**: The controller decides, per connection, whether a Dashboard
+  socket may send motion-related commands, and it decides when the
+  connection opens. Switching to Remote does not upgrade sockets that
+  are already open. The read-only queries keep working, which hides it.
+- **Fix**: For now, restart the cell server so it opens a new socket.
+  The URRobotController driver has no public reconnect method; adding
+  one and calling it from `UrArmCell._dash` when a reply contains
+  "reconnect to port 29999" is the pending fix.
+- **Rule**: On a UR, "remote control: true" on a socket is not proof
+  that the socket may command. After any Local/Remote change, reconnect
+  the Dashboard before sending `load`/`play`.
+
+## 61. A pendant program left on "Loop forever" never reaches STOPPED, so every completion wait runs to its timeout
+
+- **Problem**: (2026-12-28, M1 on cell6) The operator taught `Test1.urp`
+  on cell6 with the same structure as cell7's. The probe's "full run"
+  never ended: the arm cycled WP1 -> WP3 for ~52 s until a Dashboard
+  `stop` was sent by hand. The probe would otherwise have waited out its
+  90 s timeout, and `UrArmCell` its `max_program_s`.
+- **Cause**: The `.urp`'s `MainProgram` had `runOnlyOnce="false"`, the
+  pendant's "Loop forever" box. cell7's Test1 has `runOnlyOnce="true"`.
+  Nothing in the Dashboard replies shows this; only the file does.
+- **Fix**: Stopped with Dashboard `stop` (at rest within ~0.1 s; no
+  fault). The program must be set to run once before it is used.
+- **Rule**: Before the first `play` of any newly taught `.urp`, read the
+  backup's `MainProgram runOnlyOnce`. A looping program is a timeout, not
+  a completion, in this cell.
+
+## 62. A second account block in `.env` with the same key names silently replaced the camera account
+
+- **Problem**: (2026-12-28) `record_cam.py` began failing with 401
+  Unauthorized; the URL it built had an empty user and password.
+- **Cause**: A `#RobotAccount` block had been added to `.env` below
+  `#CameraAccount`, using the same `id`/`password` keys with empty
+  values. The parser skipped `#` lines and kept the last value of each
+  key.
+- **Fix**: `read_account()` now reads only the `#CameraAccount` block
+  when that header exists, and refuses empty values with a clear
+  message.
+- **Rule**: In a shared `key=value` file, either give each account its
+  own key names or parse by section. "Last one wins" fails without any
+  warning.
+
+## 63. A string placeholder in an `assert:` interpolates without quotes, and `validate` cannot see it
+
+- **Problem**: (2026-12-28, first L2 run of `scenarios/ur_test1.yaml`)
+  `orchestrator validate` passed. The real run then failed at
+  `verify_cell7_ready` before anything moved:
+  `"ur == 'ur' and True == True ..."`: 'ur' is not a literal.
+- **Cause**: `_stringify()` renders an interpolated value with `str()`.
+  Booleans and None become Python literals, but a string arrives bare:
+  `${d7.arm.kind}` -> `ur`. The assert grammar rejects bare names. A dry
+  run has no response values, so the expression is never built until
+  the real run.
+- **Fix**: Quote the placeholder in the YAML:
+  `"'${d7.arm.kind}' == 'ur'"`.
+- **Rule**: In an `assert:`, wrap every placeholder that holds a string
+  in quotes. Numbers and booleans stay bare. A passing `validate` says
+  nothing about the asserts.
