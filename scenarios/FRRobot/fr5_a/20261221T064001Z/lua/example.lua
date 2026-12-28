@@ -1,0 +1,6 @@
+ActGripper(1,1)
+MoveGripper(1,100,51,0,3000,0,0,0,0,0)
+PTP(test1,100,-1,0)
+Lin(test2,30,-1,0,0)
+MoveGripper(1,0,51,0,30000,0,0,0,0,0)
+Lin(test1,60,-1,0,0)

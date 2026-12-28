@@ -1,0 +1,95 @@
+# rail_to_end.yaml — 2026-12-28. Moves ONLY the rail, to the position where
+# the synthesis stage finishes (rail_end_mm, where the analysis arm picks
+# the vial). Taken from the `rail_to_end` step of
+# scenarios/_old/production/synthesis_1014.yaml (issue #85, under #76).
+#
+# Cells used: cell4 moves. cell1-3 are only read, to check that their
+# heads are up. No dispensing, no gantry motion, no arm.
+#
+# Run AFTER init_rail.yaml. The rail may start anywhere on its travel.
+# If a gantry has lost its origin (power cycle, no homing since), its Z
+# reading means nothing and the check below cannot protect the head.
+#
+# NOTHING HERE CHECKS THE ARMS (cell6, cell7). Before running, check by
+# eye that both arms are clear of the rail.
+#
+#   python -m orchestrator validate scenarios/rail_to_end.yaml
+#   python -m orchestrator run scenarios/rail_to_end.yaml --step-mode
+
+name: rail_to_end
+description: "Rail only: check the cell1-3 heads are up, then move the rail to the synthesis-complete position (978 mm)"
+
+params:
+  # 2026-09-30: as close to the hard stop (980.37 mm, measured that day) as
+  # the 2 mm driver tolerance allows. DO NOT RAISE IT: 987.98 stalled.
+  rail_end_mm: 978.0
+
+  # The height the heads retract to, and the gantry's arrival tolerance.
+  z_up_mm: 3.0
+  gantry_tol_mm: 0.5
+
+  # The rail coasts 1.5-1.8 mm past a target at speed 25, so 2.0 mm is
+  # the floor here, not a loose choice.
+  rail_tol_mm: 2.0
+
+defaults:
+  on_fail: abort
+  timeout_s: 30.0
+
+steps:
+  # ── Pre-flight: nothing moves until cell1-4 answer ─────────────────
+  - id: diag_cell4
+    cell: cell4
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d4
+
+  - id: diag_cell1
+    cell: cell1
+    action: diagnose
+    method: GET
+    timeout_s: 30.0
+    save_as: d1
+
+  - id: diag_cell2
+    cell: cell2
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d2
+
+  - id: diag_cell3
+    cell: cell3
+    action: diagnose
+    method: GET
+    timeout_s: 20.0
+    save_as: d3
+
+  # The balance is not used here, so only the rail has to be healthy.
+  - id: verify_rail
+    assert: "${d4.stage.ok} == True"
+
+  - id: verify_gantries_readable
+    assert: "${d1.stage.ok} == True and ${d2.stage.ok} == True and ${d3.stage.ok} == True"
+
+  # THE GUARD. The rail passes under all three heads. Both motors of each
+  # Z pair are checked (an average hides one racked Z). Positive Z is
+  # downward, so upper bound only.
+  - id: verify_all_gantries_up
+    assert: "${d1.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${d1.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${d2.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${d2.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${d3.stage.z_a_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm} and ${d3.stage.z_b_mm} <= ${params.z_up_mm} + ${params.gantry_tol_mm}"
+
+  # ── Rail to the synthesis-complete position ────────────────────────
+  # Absolute target, so a retry only finishes the same move.
+  - id: rail_to_end
+    cell: cell4
+    action: linear/move
+    body:
+      y_mm: "${params.rail_end_mm}"
+    timeout_s: 240.0
+    on_fail: retry
+    retries: 2
+    save_as: railend
+
+  - id: verify_rail_at_end
+    assert: "${railend.y_mm} - ${params.rail_end_mm} <= ${params.rail_tol_mm} and ${params.rail_end_mm} - ${railend.y_mm} <= ${params.rail_tol_mm}"

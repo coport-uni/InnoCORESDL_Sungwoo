@@ -25,6 +25,8 @@ program_dir = "/programs/InnoCORE"
 # at 0.25 m/s, ends on Waypoint_3, ~1.8 s of motion; set to run once on
 # 2026-12-28 (it was "Loop forever", LearnedPatterns #61). Backup:
 # scenarios/URRobot/Cell6_143/. cell7's Test1 is a different program.
-allowed_programs = ["Test1.urp"]
+# synthsis.urp: vial onto the balance, 14.5 s, for
+# scenarios/shortcut_cycle_1228.yaml (2026-12-28, on the operator's request).
+allowed_programs = ["Test1.urp", "synthsis.urp"]
 max_program_s = 60.0
 program_poll_s = 0.1

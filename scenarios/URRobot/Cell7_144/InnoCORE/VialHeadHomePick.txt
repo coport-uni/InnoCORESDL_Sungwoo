@@ -1,0 +1,17 @@
+ Program
+   Variables Setup
+   Robot Program
+     Gripper Activate
+     MoveL
+       HomePosition
+       VialHeadHomeH
+       VialHeadHome
+       Gripper Close (2)
+       Wait: 0.5
+       VialHeadHomeH
+       VialHeadH
+       VialHead
+       Gripper Open (2)
+       Wait: 0.5
+       VialHeadH
+       HomePosition

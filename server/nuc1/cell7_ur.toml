@@ -26,6 +26,14 @@ program_dir = "/programs/InnoCORE"
 # Only reviewed programs. Test1.urp: commissioning, WP1 -> WP2 -> WP3 ->
 # WP1 at 0.25 m/s, 2.3 s of motion (claude_test/probe_ur_program_cell7_20261222.md).
 # Test1_slow.urp: the same at 0.125 m/s, M1b (claude_test/bench_ur_m1b_cell7_20261228.md).
-allowed_programs = ["Test1.urp", "Test1_slow.urp"]
-max_program_s = 60.0
+# 2026-12-28: the four analysis programs of
+# scenarios/shortcut_analysis_1228.yaml, added on the operator's request (#84).
+allowed_programs = ["Test1.urp", "Test1_slow.urp",
+                    "VialHeadHomePick2.urp", "DemoZensorPlace3.urp",
+                    "DemoZensorWash.urp", "VialHeadHomePlace2.urp",
+                    # vial, rail end -> holder: scenarios/shortcut_cycle_1228.yaml
+                    "analysis_move_vial.urp"]
+# 2026-12-28: 60 -> 120 s on the operator's request; DemoZensorWash.urp is
+# expected to take 47 s or more (#89).
+max_program_s = 120.0
 program_poll_s = 0.1

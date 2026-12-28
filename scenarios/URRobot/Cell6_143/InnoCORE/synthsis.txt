@@ -1,0 +1,22 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveJ
+       init_pose
+       Gripper Reset and Activate
+       Waypoint_1
+       Waypoint_5
+       Gripper Move98% (1)
+     MoveL
+       Waypoint_3
+     MoveP
+       Waypoint_3
+       CircleMove
+         ViaPoint_1
+         holdout_pose2
+     MoveL
+       Waypoint_4
+       Gripper Open (1)
+       holdout_pose2
+     MoveJ
+       init_pose

@@ -1,0 +1,17 @@
+AccSmoothStart()
+PTP(init,100,0,0)
+ActGripper(1,1)
+PTP(place_head,100,0,0)
+Lin(place_head,100,0,0,1,0,0,-70,0,0,0,1,0,100,200)
+MoveGripper(1,0,100,35,29999,0,0,0,0,0)
+WaitMs(2500)
+Lin(place_head,100,0,0,1,0,0,100,0,0,0,0,100,200)
+PTP(grasp_head,100,0,0)
+Lin(grasp_head,100,0,0,1,0,0,-20,0,0,0,1,0,100,200)
+WaitMs(1000)
+MoveGripper(1,100,100,35,29999,0,0,0,0,0)
+PTP(grasp_head,100,0,0)
+PTP(init,100,0,0)
+AccSmoothEnd()
+
+

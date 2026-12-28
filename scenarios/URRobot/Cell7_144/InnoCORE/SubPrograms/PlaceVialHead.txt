@@ -1,0 +1,9 @@
+ Program
+   Variables Setup
+   Robot Program
+     MoveL
+       VialHeadH
+       VialHead
+       Gripper Open (2)
+       Wait: 0.5
+       VialHeadH

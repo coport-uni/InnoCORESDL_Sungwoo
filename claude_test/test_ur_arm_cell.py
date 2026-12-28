@@ -165,7 +165,16 @@ def test_cell7_ur_config_selects_the_ur_shape() -> None:
     cfg, server = _load_ur_arm(CONFIG_PATH)
     assert server.port == 17066
     # Test1_slow.urp: the M1b speed-edited copy (2026-12-28).
-    assert cfg.allowed_programs == (TEST_PROGRAM, "Test1_slow.urp")
+    # The rest: shortcut_analysis_1228.yaml (#84).
+    assert cfg.allowed_programs == (
+        TEST_PROGRAM,
+        "Test1_slow.urp",
+        "VialHeadHomePick2.urp",
+        "DemoZensorPlace3.urp",
+        "DemoZensorWash.urp",
+        "VialHeadHomePlace2.urp",
+        "analysis_move_vial.urp",
+    )
     # The FR5 config must still select the FR5 cell.
     assert _infer_cell(REPO_ROOT / "server/nuc1/cell7.toml") == "arm"
 
@@ -179,7 +188,8 @@ def test_cell6_ur_config_selects_the_ur_shape() -> None:
     assert cfg.ip_address == CELL6_HOST
     # cell6's own Test1 (taught on cell6, set to run once 2026-12-28);
     # cell7's Test1 is a different program and is not on this list.
-    assert cfg.allowed_programs == (TEST_PROGRAM,)
+    # synthsis.urp: the synthesis step of shortcut_cycle_1228.yaml.
+    assert cfg.allowed_programs == (TEST_PROGRAM, "synthsis.urp")
     cell7_cfg, _ = _load_ur_arm(CONFIG_PATH)
     assert cfg.ip_address != cell7_cfg.ip_address
 

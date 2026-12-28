@@ -40,6 +40,12 @@ allowed_programs = ["Cell7Test1.lua", "pick_and_place_vial.lua",
                     # 2026-12-03: confirmed on this controller (probe_arm_lua.py)
                     "1203zensor.lua", "1203ZensorWash.lua",
                     # 2026-12-03: added on the operator's request
-                    "1203ZensorWashFast.lua"]
+                    "1203ZensorWashFast.lua",
+                    # 2026-12-09: Zig2-4 variants for
+                    # scenarios/_old/opening_ceremony/shortcut_analysis_zigN.yaml
+                    # (issue #74), added on the operator's request
+                    "1203zensorZig2.lua", "1203ZensorWashFastZig2.lua",
+                    "1203ZensorZig3.lua", "1203ZensorWashFastZig3.lua",
+                    "1203zensorZig4.lua", "1203ZensorWashFastZig4.lua"]
 max_program_s = 1020.0  # 17 min (2026-11-19): raised from 7 min (420 s) at operator request
 program_poll_s = 0.5
